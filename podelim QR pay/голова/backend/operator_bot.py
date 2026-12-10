@@ -1,0 +1,360 @@
+"""
+Операторский бот — отдельный Telegram-бот только для оператора (Руслана).
+
+Что умеет:
+  • Присылает новую заявку: фото/ссылку QR, кто просит и сколько оплатить.
+    Под заявкой кнопки «✅ Оплатил» и «❌ Отклонить».
+  • «💰 Должники» — кто сколько должен прямо сейчас (сумма растёт по дням).
+    Под каждым — кнопка «✅ Долг погашен».
+  • «📋 Ждут оплаты» — заявки, которые ещё не оплачены.
+
+Пользователю всё приходит в ОБЫЧНЫЙ бот (Tolash) — второго бота он не видит.
+
+Работает в том же процессе и с той же базой, что и основной бот:
+  • локально — `python bot.py` запускает оба бота сразу;
+  • на сервере — main.py ставит вебхук и для этого бота тоже.
+"""
+import html
+import logging
+from datetime import datetime
+
+from aiogram import Bot, Dispatcher, F
+from aiogram.filters import CommandStart
+from aiogram.types import (
+    Message, CallbackQuery, BufferedInputFile,
+    ReplyKeyboardMarkup, KeyboardButton,
+    InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo,
+)
+
+from config import OPERATOR_BOT_TOKEN, OPERATOR_IDS, QR_PAYBACK_INFO, MINI_APP_URL
+from database import SessionLocal
+from models import QrPayment, User
+from fees import debt_breakdown
+
+log = logging.getLogger("operator_bot")
+
+# Бот создаётся, только если токен задан — иначе весь остальной проект
+# продолжает работать как раньше, просто без оплаты по QR.
+op_bot = Bot(token=OPERATOR_BOT_TOKEN) if OPERATOR_BOT_TOKEN else None
+op_dp = Dispatcher()
+
+BTN_DEBTORS = "💰 Должники"
+BTN_PENDING = "📋 Ждут оплаты"
+
+
+def money(n) -> str:
+    return f"{int(n):,}".replace(",", " ") + " сум"
+
+
+def who(user: User | None, user_id: int) -> str:
+    if not user:
+        return f"id {user_id}"
+    name = html.escape(user.first_name or "Без имени")
+    if user.username:
+        name += f" (@{html.escape(user.username)})"
+    if user.phone:
+        name += f", {html.escape(user.phone)}"
+    return name
+
+
+def is_operator(tg_id: int) -> bool:
+    return tg_id in OPERATOR_IDS
+
+
+def menu() -> ReplyKeyboardMarkup:
+    return ReplyKeyboardMarkup(
+        keyboard=[[KeyboardButton(text=BTN_DEBTORS), KeyboardButton(text=BTN_PENDING)]],
+        resize_keyboard=True,
+    )
+
+
+def request_text(p: QrPayment, user: User | None) -> str:
+    lines = [
+        f"🧾 <b>Заявка #{p.id}</b>",
+        f"От: {who(user, p.user_id)}",
+        f"Оплатить: <b>{money(p.amount)}</b>",
+    ]
+    if p.qr_text:
+        lines.append(f"QR: <code>{html.escape(p.qr_text[:500])}</code>")
+    return "\n".join(lines)
+
+
+def request_buttons(p: QrPayment) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="✅ Оплатил", callback_data=f"paid:{p.id}"),
+        InlineKeyboardButton(text="❌ Отклонить", callback_data=f"reject:{p.id}"),
+    ]])
+
+
+# ------------------------------------------------------------
+#  Уведомления пользователю — через ОСНОВНОЙ бот
+# ------------------------------------------------------------
+USER_TEXTS = {
+    "ru": {
+        "paid": (
+            "✅ <b>Ваш счёт оплачен!</b>\n\n"
+            "Мы заплатили: {amount}\n"
+            "Комиссия: {fee}\n"
+            "<b>Вернуть: {total}</b>\n\n"
+            "Если не вернуть в течение суток — за каждые следующие сутки добавляется {daily}."
+        ),
+        "payback": "\n\nКуда вернуть: {info}",
+        "rejected": "❌ Заявку на оплату {amount} отклонили. Попробуйте отсканировать QR ещё раз.",
+        "settled": "🎉 Долг {total} закрыт. Спасибо!",
+        "open": "🧾 Открыть Tolash",
+    },
+    "uz": {
+        "paid": (
+            "✅ <b>Hisobingiz to'landi!</b>\n\n"
+            "Biz to'ladik: {amount}\n"
+            "Komissiya: {fee}\n"
+            "<b>Qaytarish kerak: {total}</b>\n\n"
+            "Agar bir kun ichida qaytarilmasa — har keyingi kun uchun {daily} qo'shiladi."
+        ),
+        "payback": "\n\nQayerga qaytarish: {info}",
+        "rejected": "❌ {amount} to'lov so'rovi rad etildi. QR kodni qayta skanerlab ko'ring.",
+        "settled": "🎉 {total} qarz yopildi. Rahmat!",
+        "open": "🧾 Tolashni ochish",
+    },
+    "en": {
+        "paid": (
+            "✅ <b>Your bill is paid!</b>\n\n"
+            "We paid: {amount}\n"
+            "Fee: {fee}\n"
+            "<b>To return: {total}</b>\n\n"
+            "If not returned within a day, {daily} is added for every following day."
+        ),
+        "payback": "\n\nWhere to return: {info}",
+        "rejected": "❌ The payment request for {amount} was declined. Try scanning the QR again.",
+        "settled": "🎉 Debt of {total} is closed. Thank you!",
+        "open": "🧾 Open Tolash",
+    },
+}
+
+
+async def _notify_user(user: User | None, key: str, **kw):
+    """Пишем человеку в основной бот. Ошибки не роняют операторский бот
+    (например, если человек заблокировал бота)."""
+    if not user or user.id <= 0:
+        return
+    from bot import bot as user_bot  # импорт здесь, чтобы не было круговой зависимости
+    lang = user.lang if user.lang in USER_TEXTS else "ru"
+    T = USER_TEXTS[lang]
+    text = T[key].format(**kw)
+    if key == "paid" and QR_PAYBACK_INFO:
+        text += T["payback"].format(info=html.escape(QR_PAYBACK_INFO))
+    kb = InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text=T["open"], web_app=WebAppInfo(url=MINI_APP_URL))
+    ]])
+    try:
+        await user_bot.send_message(user.id, text, parse_mode="HTML", reply_markup=kb)
+    except Exception as e:
+        log.warning("Не смог написать пользователю %s: %s", user.id, e)
+
+
+# ------------------------------------------------------------
+#  Новая заявка -> всем операторам (вызывается из main.py)
+# ------------------------------------------------------------
+async def send_new_request(payment_id: int, photo: bytes | None):
+    if not op_bot or not OPERATOR_IDS:
+        log.warning("Операторский бот не настроен (OPERATOR_BOT_TOKEN / OPERATOR_IDS) — заявка #%s ждёт в базе", payment_id)
+        return
+    db = SessionLocal()
+    try:
+        p = db.get(QrPayment, payment_id)
+        user = db.get(User, p.user_id)
+        text = request_text(p, user)
+        for op_id in OPERATOR_IDS:
+            try:
+                if photo or p.photo_file_id:
+                    file = p.photo_file_id or BufferedInputFile(photo, filename=f"qr_{p.id}.jpg")
+                    msg = await op_bot.send_photo(
+                        op_id, file, caption=text, parse_mode="HTML",
+                        reply_markup=request_buttons(p),
+                    )
+                    if not p.photo_file_id and msg.photo:
+                        p.photo_file_id = msg.photo[-1].file_id
+                        db.commit()
+                else:
+                    await op_bot.send_message(op_id, text, parse_mode="HTML", reply_markup=request_buttons(p))
+            except Exception as e:
+                log.warning("Не смог отправить заявку оператору %s: %s (он нажимал /start в операторском боте?)", op_id, e)
+    finally:
+        db.close()
+
+
+# ------------------------------------------------------------
+#  Команды и кнопки оператора
+# ------------------------------------------------------------
+@op_dp.message(CommandStart())
+async def op_start(message: Message):
+    uid = message.from_user.id
+    if not is_operator(uid):
+        await message.answer(
+            f"Это операторский бот Tolash. Доступа нет.\n\n"
+            f"Ваш Telegram ID: <code>{uid}</code>\n"
+            f"Если вы оператор — впишите его в OPERATOR_IDS и перезапустите сервер.",
+            parse_mode="HTML",
+        )
+        return
+    await message.answer(
+        "Привет! Сюда будут приходить заявки на оплату по QR.\n\n"
+        "1. Пришла заявка → оплачиваешь QR → жмёшь «✅ Оплатил».\n"
+        "2. Человек вернул деньги → «💰 Должники» → «✅ Долг погашен».",
+        reply_markup=menu(),
+    )
+
+
+@op_dp.message(F.text == BTN_PENDING)
+async def op_pending(message: Message):
+    if not is_operator(message.from_user.id):
+        return
+    db = SessionLocal()
+    try:
+        rows = db.query(QrPayment).filter(QrPayment.status == "pending").order_by(QrPayment.id).all()
+        if not rows:
+            await message.answer("Новых заявок нет 👌", reply_markup=menu())
+            return
+        for p in rows:
+            user = db.get(User, p.user_id)
+            if p.photo_file_id:
+                await message.answer_photo(p.photo_file_id, caption=request_text(p, user),
+                                           parse_mode="HTML", reply_markup=request_buttons(p))
+            else:
+                await message.answer(request_text(p, user), parse_mode="HTML", reply_markup=request_buttons(p))
+    finally:
+        db.close()
+
+
+@op_dp.message(F.text == BTN_DEBTORS)
+async def op_debtors(message: Message):
+    if not is_operator(message.from_user.id):
+        return
+    db = SessionLocal()
+    try:
+        rows = db.query(QrPayment).filter(QrPayment.status == "paid").order_by(QrPayment.paid_at).all()
+        if not rows:
+            await message.answer("Должников нет 🎉", reply_markup=menu())
+            return
+        grand = 0
+        for p in rows:
+            user = db.get(User, p.user_id)
+            d = debt_breakdown(p.amount, p.paid_at)
+            grand += d["total"]
+            text = (
+                f"👤 {who(user, p.user_id)}\n"
+                f"Должен сейчас: <b>{money(d['total'])}</b>\n"
+                f"<i>{money(d['amount'])} + комиссия {money(d['fee'])}"
+                + (f" + {d['days']} дн. × {money(d['daily'])}" if d["days"] else "")
+                + f" · заявка #{p.id}</i>"
+            )
+            kb = InlineKeyboardMarkup(inline_keyboard=[[
+                InlineKeyboardButton(text="✅ Долг погашен", callback_data=f"settle?:{p.id}"),
+            ]])
+            await message.answer(text, parse_mode="HTML", reply_markup=kb)
+        await message.answer(f"Всего должны: <b>{money(grand)}</b>", parse_mode="HTML", reply_markup=menu())
+    finally:
+        db.close()
+
+
+async def _replace_text(cb: CallbackQuery, text: str):
+    """Обновить текст/подпись сообщения с заявкой и убрать кнопки."""
+    try:
+        if cb.message.photo:
+            await cb.message.edit_caption(caption=text, parse_mode="HTML", reply_markup=None)
+        else:
+            await cb.message.edit_text(text, parse_mode="HTML", reply_markup=None)
+    except Exception:
+        pass
+
+
+@op_dp.callback_query(F.data.startswith("paid:"))
+async def op_paid(cb: CallbackQuery):
+    if not is_operator(cb.from_user.id):
+        return await cb.answer("Нет доступа", show_alert=True)
+    pid = int(cb.data.split(":")[1])
+    db = SessionLocal()
+    try:
+        p = db.get(QrPayment, pid)
+        if not p or p.status != "pending":
+            await cb.answer("Эта заявка уже обработана", show_alert=True)
+            return
+        p.status = "paid"
+        p.paid_at = datetime.utcnow()
+        db.commit()
+        user = db.get(User, p.user_id)
+        d = debt_breakdown(p.amount, p.paid_at)
+        await _replace_text(cb, request_text(p, user) + f"\n\n✅ <b>Оплачено</b>. Должен вернуть: {money(d['total'])}")
+        await cb.answer("Готово, человеку сообщили ✅")
+        await _notify_user(user, "paid", amount=money(d["amount"]), fee=money(d["fee"]),
+                           total=money(d["total"]), daily=money(d["daily"]))
+    finally:
+        db.close()
+
+
+@op_dp.callback_query(F.data.startswith("reject:"))
+async def op_reject(cb: CallbackQuery):
+    if not is_operator(cb.from_user.id):
+        return await cb.answer("Нет доступа", show_alert=True)
+    pid = int(cb.data.split(":")[1])
+    db = SessionLocal()
+    try:
+        p = db.get(QrPayment, pid)
+        if not p or p.status != "pending":
+            await cb.answer("Эта заявка уже обработана", show_alert=True)
+            return
+        p.status = "rejected"
+        db.commit()
+        user = db.get(User, p.user_id)
+        await _replace_text(cb, request_text(p, user) + "\n\n❌ <b>Отклонено</b>")
+        await cb.answer("Отклонено")
+        await _notify_user(user, "rejected", amount=money(p.amount))
+    finally:
+        db.close()
+
+
+@op_dp.callback_query(F.data.startswith("settle?:"))
+async def op_settle_ask(cb: CallbackQuery):
+    """Защита от случайного нажатия: сначала переспрашиваем."""
+    if not is_operator(cb.from_user.id):
+        return await cb.answer("Нет доступа", show_alert=True)
+    pid = int(cb.data.split(":")[1])
+    await cb.message.edit_reply_markup(reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="Да, деньги получил", callback_data=f"settle:{pid}"),
+        InlineKeyboardButton(text="Нет", callback_data=f"settleno:{pid}"),
+    ]]))
+    await cb.answer()
+
+
+@op_dp.callback_query(F.data.startswith("settleno:"))
+async def op_settle_no(cb: CallbackQuery):
+    pid = int(cb.data.split(":")[1])
+    await cb.message.edit_reply_markup(reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="✅ Долг погашен", callback_data=f"settle?:{pid}"),
+    ]]))
+    await cb.answer()
+
+
+@op_dp.callback_query(F.data.startswith("settle:"))
+async def op_settle(cb: CallbackQuery):
+    if not is_operator(cb.from_user.id):
+        return await cb.answer("Нет доступа", show_alert=True)
+    pid = int(cb.data.split(":")[1])
+    db = SessionLocal()
+    try:
+        p = db.get(QrPayment, pid)
+        if not p or p.status != "paid":
+            await cb.answer("Этот долг уже закрыт", show_alert=True)
+            return
+        now = datetime.utcnow()
+        d = debt_breakdown(p.amount, p.paid_at, now)
+        p.status = "settled"
+        p.settled_at = now
+        p.settled_total = d["total"]
+        db.commit()
+        user = db.get(User, p.user_id)
+        await _replace_text(cb, f"👤 {who(user, p.user_id)}\n✅ <b>Долг погашен</b>: {money(d['total'])} · заявка #{p.id}")
+        await cb.answer("Долг закрыт ✅")
+        await _notify_user(user, "settled", total=money(d["total"]))
+    finally:
+        db.close()

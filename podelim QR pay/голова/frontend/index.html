@@ -1,0 +1,2130 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>Tolash</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<!-- Адрес backend и username бота — в отдельном файле config.js (меняется без правки этого файла) -->
+<script src="config.js"></script>
+<style>
+/* ============================================================
+   Дизайн-система. Принципы: анимации < 300ms, только
+   transform/opacity, сильные кастомные easing-кривые,
+   scale(0.97) на нажатии, stagger для списков.
+   ============================================================ */
+:root {
+  color-scheme: light dark;
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+
+  --bg: var(--tg-theme-bg-color, #f6f7f9);
+  --card: var(--tg-theme-secondary-bg-color, #ffffff);
+  --text: var(--tg-theme-text-color, #16181c);
+  --hint: var(--tg-theme-hint-color, #8b909a);
+  --accent: var(--tg-theme-button-color, #34c48e);
+  --accent-text: var(--tg-theme-button-text-color, #ffffff);
+  --green: #34c48e;
+  --red: #f0655a;
+  --amber: #e8a13c;
+  --line: color-mix(in srgb, var(--hint) 18%, transparent);
+
+  --r-lg: 20px;
+  --r-md: 14px;
+  --r-sm: 10px;
+
+  /* Fullscreen (Bot API 8.0): Telegram сам задаёт эти переменные.
+     --tg-safe-area-inset-top — системный статус-бар (часы, батарея),
+     --tg-content-safe-area-inset-top — плавающие кнопки Telegram.
+     Вне fullscreen обе равны 0, так что отступы ничего не ломают. */
+  --safe-top: calc(var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px));
+  --safe-bottom: max(env(safe-area-inset-bottom), var(--tg-safe-area-inset-bottom, 0px));
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+html, body { height: 100%; }
+
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  overscroll-behavior: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+.money { font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+
+/* ---------- Каркас ---------- */
+#pages {
+  padding: calc(16px + var(--safe-top)) 16px calc(84px + var(--safe-bottom));
+  max-width: 520px;
+  margin: 0 auto;
+  min-height: 100vh;
+}
+
+.page { display: none; }
+.page.active { display: block; animation: page-in 200ms var(--ease-out); }
+
+@keyframes page-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+h1 { font-size: 22px; font-weight: 700; margin: 4px 0 2px; letter-spacing: -0.02em; }
+.sub { color: var(--hint); font-size: 13px; margin-bottom: 16px; }
+
+.section-title {
+  font-size: 13px; font-weight: 600; color: var(--hint);
+  text-transform: uppercase; letter-spacing: 0.06em;
+  margin: 20px 0 8px; padding: 0 2px;
+}
+
+/* ---------- Карточки ---------- */
+.card {
+  background: var(--card);
+  border-radius: var(--r-lg);
+  padding: 16px;
+  margin-bottom: 10px;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+}
+
+.pressable {
+  transition: transform 160ms var(--ease-out);
+  cursor: pointer;
+  user-select: none;
+}
+.pressable:active { transform: scale(0.97); }
+
+/* Stagger для появляющихся списков (декоративно, не блокирует) */
+.stagger > * {
+  opacity: 0;
+  transform: translateY(8px);
+  animation: item-in 240ms var(--ease-out) forwards;
+}
+.stagger > *:nth-child(1) { animation-delay: 0ms; }
+.stagger > *:nth-child(2) { animation-delay: 40ms; }
+.stagger > *:nth-child(3) { animation-delay: 80ms; }
+.stagger > *:nth-child(4) { animation-delay: 120ms; }
+.stagger > *:nth-child(5) { animation-delay: 160ms; }
+.stagger > *:nth-child(n+6) { animation-delay: 200ms; }
+
+@keyframes item-in {
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* ---------- Главный экран ---------- */
+.hero {
+  background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 60%, #1d976c));
+  color: #fff;
+  border-radius: var(--r-lg);
+  padding: 18px 16px 14px;
+  margin-bottom: 12px;
+}
+.hero .label { font-size: 13px; opacity: 0.85; }
+.hero .big { font-size: 34px; font-weight: 800; letter-spacing: -0.03em; margin: 2px 0 0; }
+.hero .meta { font-size: 12px; opacity: 0.8; margin-top: 2px; }
+
+.seg {
+  display: flex; gap: 2px; margin-top: 14px;
+  background: rgba(255,255,255,0.16);
+  border-radius: 999px; padding: 3px;
+  position: relative;
+}
+.seg button {
+  flex: 1; border: 0; background: transparent; color: #fff;
+  font-size: 12px; font-weight: 600; padding: 7px 0;
+  border-radius: 999px; cursor: pointer;
+  transition: background 180ms ease, transform 160ms var(--ease-out);
+}
+.seg button:active { transform: scale(0.95); }
+.seg button.on { background: rgba(255,255,255,0.92); color: #1a7a56; }
+
+.debt-row { display: flex; gap: 10px; }
+.debt-card {
+  flex: 1; background: var(--card); border-radius: var(--r-lg);
+  padding: 14px;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+}
+.debt-card .t { font-size: 12px; color: var(--hint); font-weight: 600; }
+.debt-card .v { font-size: 19px; font-weight: 800; margin-top: 4px; letter-spacing: -0.02em; }
+.debt-card .v.pos { color: var(--green); }
+.debt-card .v.neg { color: var(--red); }
+
+.debt-list-row {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 10px 0; border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+.debt-list-row:last-child { border-bottom: none; }
+
+/* ---------- Списки счетов ---------- */
+.bill-card {
+  display: flex; align-items: center; gap: 12px;
+}
+.bill-icon {
+  width: 42px; height: 42px; border-radius: 12px; flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  font-size: 20px;
+}
+.bill-info { flex: 1; min-width: 0; }
+.bill-title { font-weight: 600; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bill-meta { font-size: 12px; color: var(--hint); margin-top: 2px; }
+.bill-right { text-align: right; flex-shrink: 0; }
+.bill-sum { font-weight: 700; font-size: 15px; }
+.chip {
+  display: inline-block; font-size: 10px; font-weight: 700;
+  padding: 2px 8px; border-radius: 999px; margin-top: 3px;
+  background: color-mix(in srgb, var(--amber) 18%, transparent); color: var(--amber);
+}
+.chip.closed { background: color-mix(in srgb, var(--green) 15%, transparent); color: var(--green); }
+
+/* ---------- Кнопки ---------- */
+.btn {
+  width: 100%; padding: 15px; border-radius: var(--r-md); border: none;
+  font-size: 16px; font-weight: 700; font-family: inherit;
+  background: var(--accent); color: var(--accent-text);
+  cursor: pointer; margin-top: 8px;
+  transition: transform 160ms var(--ease-out), opacity 160ms ease;
+}
+.btn:active { transform: scale(0.97); }
+.btn:disabled { opacity: 0.5; }
+.btn.ghost {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  color: var(--accent);
+}
+.btn.danger { background: color-mix(in srgb, var(--red) 12%, transparent); color: var(--red); }
+.btn.small { width: auto; padding: 9px 14px; font-size: 13px; margin: 0; border-radius: var(--r-sm); }
+
+/* ---------- Сканер ---------- */
+.upload-zone {
+  border: 2px dashed color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
+  border-radius: var(--r-lg); padding: 44px 20px; text-align: center;
+  cursor: pointer;
+  transition: transform 160ms var(--ease-out), background 200ms ease;
+}
+.upload-zone:active { transform: scale(0.98); }
+.upload-zone .ico { font-size: 44px; }
+.upload-zone .t1 { font-weight: 700; margin-top: 10px; font-size: 16px; }
+.upload-zone .t2 { color: var(--hint); font-size: 13px; margin-top: 4px; }
+input[type=file] { display: none; }
+
+.scanning {
+  text-align: center; padding: 42px 20px;
+}
+.scan-frame {
+  width: 120px; height: 150px; margin: 0 auto 18px;
+  border-radius: var(--r-md); position: relative; overflow: hidden;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  border: 1.5px solid color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.scan-line {
+  position: absolute; left: 8px; right: 8px; height: 2px; border-radius: 2px;
+  background: var(--accent);
+  box-shadow: 0 0 12px var(--accent);
+  animation: scan 1.3s var(--ease-in-out) infinite alternate;
+}
+@keyframes scan {
+  from { transform: translateY(10px); }
+  to   { transform: translateY(136px); }
+}
+
+.step-row { display: flex; align-items: center; gap: 10px; padding: 9px 0; font-size: 14px; color: var(--hint); }
+.step-row.done { color: var(--text); }
+.step-dot {
+  width: 20px; height: 20px; border-radius: 50%; flex-shrink: 0;
+  border: 2px solid var(--line);
+  display: flex; align-items: center; justify-content: center; font-size: 11px;
+}
+.step-row.done .step-dot { border-color: var(--green); background: var(--green); color: #fff; }
+
+/* ---------- Позиции чека ---------- */
+.item-row {
+  display: flex; align-items: flex-start; gap: 10px;
+  padding: 12px 0; border-bottom: 1px solid var(--line);
+}
+.item-row:last-child { border-bottom: none; }
+.checkbox {
+  width: 23px; height: 23px; border-radius: 7px; flex-shrink: 0; margin-top: 1px;
+  border: 2px solid color-mix(in srgb, var(--hint) 45%, transparent);
+  transition: background 150ms ease, border-color 150ms ease, transform 160ms var(--ease-out);
+  display: flex; align-items: center; justify-content: center;
+}
+.item-row:active .checkbox { transform: scale(0.9); }
+.checkbox.on { background: var(--accent); border-color: var(--accent); }
+.checkbox svg { opacity: 0; transform: scale(0.6); transition: opacity 150ms ease, transform 180ms var(--ease-out); }
+.checkbox.on svg { opacity: 1; transform: scale(1); }
+.item-body { flex: 1; min-width: 0; cursor: pointer; }
+.item-name { font-weight: 600; font-size: 14.5px; }
+.item-price { font-size: 12.5px; color: var(--hint); margin-top: 1px; }
+.avatars { display: flex; gap: 4px; margin-top: 5px; flex-wrap: wrap; }
+.avatar-chip {
+  font-size: 11px; padding: 2.5px 9px; border-radius: 999px;
+  background: color-mix(in srgb, var(--hint) 16%, transparent);
+}
+.avatar-chip.me { background: var(--accent); color: var(--accent-text); }
+.del-item {
+  border: none; background: none; color: var(--hint); font-size: 17px;
+  cursor: pointer; padding: 2px 4px; flex-shrink: 0;
+  transition: transform 160ms var(--ease-out), color 150ms ease;
+}
+.del-item:active { transform: scale(0.85); color: var(--red); }
+
+.total-row {
+  display: flex; justify-content: space-between;
+  font-size: 17px; font-weight: 800; padding-top: 4px;
+}
+.split-row { display: flex; justify-content: space-between; padding: 9px 0; font-size: 14.5px; border-bottom: 1px solid var(--line); }
+.split-row:last-child { border-bottom: none; }
+.warn { color: var(--amber); font-size: 13px; margin-top: 8px; line-height: 1.4; }
+
+/* ---------- Профиль ---------- */
+.profile-head { display: flex; align-items: center; gap: 14px; margin-bottom: 6px; }
+.avatar-big {
+  width: 62px; height: 62px; border-radius: 50%; flex-shrink: 0;
+  background: linear-gradient(135deg, var(--accent), #1d976c);
+  color: #fff; font-size: 26px; font-weight: 700;
+  display: flex; align-items: center; justify-content: center;
+  background-size: cover; background-position: center;
+}
+.stat-grid { display: flex; gap: 10px; }
+.stat-cell { flex: 1; text-align: center; padding: 14px 6px; background: var(--card); border-radius: var(--r-md); box-shadow: 0 1px 2px rgba(0,0,0,0.04); }
+.stat-cell .v { font-size: 18px; font-weight: 800; }
+.stat-cell .t { font-size: 11.5px; color: var(--hint); margin-top: 2px; }
+
+.lang-row { display: flex; gap: 8px; }
+.lang-pill {
+  flex: 1; padding: 11px 0; text-align: center; border-radius: var(--r-md);
+  background: var(--card); font-weight: 600; font-size: 14px; cursor: pointer;
+  border: 1.5px solid transparent;
+  transition: border-color 150ms ease, color 150ms ease, transform 160ms var(--ease-out);
+}
+.lang-pill:active { transform: scale(0.96); }
+.lang-pill.on { border-color: var(--accent); color: var(--accent); }
+
+.prof-row {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 12px 0; border-bottom: 1px solid var(--line); font-size: 14.5px;
+}
+.prof-row:last-child { border-bottom: none; }
+.prof-row .k { color: var(--hint); }
+
+/* ---------- Нижняя навигация ---------- */
+#tabbar {
+  position: fixed; bottom: 0; left: 0; right: 0; z-index: 50;
+  background: color-mix(in srgb, var(--card) 88%, transparent);
+  -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
+  border-top: 1px solid var(--line);
+  padding-bottom: var(--safe-bottom);
+}
+#tabbar .inner { display: flex; max-width: 520px; margin: 0 auto; }
+.tab {
+  flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px;
+  padding: 9px 0 7px; border: none; background: none; cursor: pointer;
+  color: var(--hint); font-size: 10.5px; font-weight: 600; font-family: inherit;
+  transition: color 150ms ease, transform 160ms var(--ease-out);
+}
+.tab:active { transform: scale(0.92); }
+.tab.on { color: var(--accent); }
+.tab svg { width: 23px; height: 23px; }
+
+/* ---------- Шторка (bottom sheet) ---------- */
+#sheet-backdrop {
+  position: fixed; inset: 0; z-index: 90;
+  background: rgba(0,0,0,0.4);
+  opacity: 0; pointer-events: none;
+  transition: opacity 250ms ease;
+}
+#sheet-backdrop.open { opacity: 1; pointer-events: auto; }
+#sheet {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 100;
+  background: var(--card);
+  border-radius: 22px 22px 0 0;
+  padding: 8px 18px calc(20px + var(--safe-bottom));
+  max-width: 520px; margin: 0 auto;
+  transform: translateY(100%);
+  transition: transform 400ms var(--ease-drawer);
+  max-height: 88vh; overflow-y: auto;
+}
+#sheet.open { transform: translateY(0); }
+#sheet.dragging { transition: none; }
+.sheet-grip {
+  width: 38px; height: 4.5px; border-radius: 3px;
+  background: color-mix(in srgb, var(--hint) 35%, transparent);
+  margin: 6px auto 14px;
+}
+.sheet-title { font-size: 18px; font-weight: 700; margin-bottom: 14px; letter-spacing: -0.01em; }
+
+.field { margin-bottom: 10px; }
+.field label { display: block; font-size: 12.5px; color: var(--hint); font-weight: 600; margin-bottom: 5px; }
+.field input {
+  width: 100%; padding: 13px 14px; border-radius: var(--r-md);
+  border: 1.5px solid var(--line); background: var(--bg); color: var(--text);
+  font-size: 16px; font-family: inherit; outline: none;
+  transition: border-color 150ms ease;
+}
+.field input:focus { border-color: var(--accent); }
+.field-inline { display: flex; gap: 8px; }
+.field-inline .field { flex: 1; }
+
+/* ---------- Тост ---------- */
+#toast {
+  position: fixed; top: calc(12px + var(--safe-top)); left: 50%; z-index: 200;
+  /* Спрятанное состояние: уводим на 100% собственной высоты + весь верхний
+     отступ + запас — гарантированно за краем экрана при любом safe-top
+     (в fullscreen отступ большой, и прежних -160% не хватало: пустой
+     тост торчал чёрной точкой по центру экрана). */
+  transform: translate(-50%, calc(-100% - 24px - var(--safe-top)));
+  visibility: hidden;
+  background: var(--text); color: var(--bg);
+  padding: 11px 18px; border-radius: 999px; font-size: 13.5px; font-weight: 600;
+  /* visibility прячется с задержкой 300ms, чтобы анимация ухода успела доиграть */
+  transition: transform 300ms var(--ease-out), visibility 0s linear 300ms;
+  max-width: 88vw; text-align: center;
+  box-shadow: 0 6px 24px rgba(0,0,0,0.18);
+}
+#toast.show {
+  transform: translate(-50%, 0);
+  visibility: visible;
+  transition: transform 300ms var(--ease-out);
+}
+
+/* ---------- Скелетоны ---------- */
+.skel {
+  border-radius: var(--r-lg); background: var(--card);
+  position: relative; overflow: hidden; margin-bottom: 10px;
+}
+.skel::after {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--hint) 8%, transparent), transparent);
+  transform: translateX(-100%);
+  animation: shimmer 1.2s linear infinite;
+}
+@keyframes shimmer { to { transform: translateX(100%); } }
+
+.empty { text-align: center; padding: 36px 20px; color: var(--hint); }
+.empty .ico { font-size: 42px; margin-bottom: 8px; }
+.empty .t { font-size: 14px; line-height: 1.5; }
+
+.back-btn {
+  display: inline-flex; align-items: center; gap: 5px;
+  border: none; background: none; color: var(--accent);
+  font-size: 15px; font-weight: 600; font-family: inherit;
+  padding: 4px 0; margin-bottom: 8px; cursor: pointer;
+  transition: transform 160ms var(--ease-out);
+}
+.back-btn:active { transform: scale(0.95); }
+
+/* ---------- Онбординг ---------- */
+#onboarding {
+  position: fixed; inset: 0; z-index: 300;
+  background: var(--bg);
+  display: flex; flex-direction: column;
+  padding: calc(24px + var(--safe-top)) 24px calc(24px + var(--safe-bottom));
+  overflow-y: auto;
+}
+.onb-skip {
+  position: absolute; top: calc(14px + var(--safe-top)); right: 18px;
+  border: none; background: none; color: var(--hint); font-size: 14px;
+  font-weight: 600; font-family: inherit; cursor: pointer; padding: 6px;
+}
+.onb-body {
+  flex: 1; display: flex; flex-direction: column; justify-content: center;
+  text-align: center; max-width: 420px; margin: 0 auto; width: 100%;
+  animation: page-in 240ms var(--ease-out);
+}
+.onb-emoji { font-size: 72px; margin-bottom: 18px; }
+.onb-title { font-size: 24px; font-weight: 800; letter-spacing: -0.02em; margin-bottom: 10px; }
+.onb-desc { font-size: 15px; color: var(--hint); line-height: 1.55; margin-bottom: 28px; }
+.onb-langs { display: flex; flex-direction: column; gap: 10px; margin-bottom: 8px; }
+.onb-lang {
+  padding: 15px; border-radius: var(--r-md); background: var(--card);
+  font-size: 16px; font-weight: 600; cursor: pointer;
+  border: 2px solid transparent;
+  transition: border-color 150ms ease, transform 160ms var(--ease-out);
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+}
+.onb-lang:active { transform: scale(0.97); }
+.onb-lang.on { border-color: var(--accent); color: var(--accent); }
+.onb-dots { display: flex; gap: 6px; justify-content: center; margin-bottom: 18px; }
+.onb-dot {
+  width: 7px; height: 7px; border-radius: 50%;
+  background: color-mix(in srgb, var(--hint) 30%, transparent);
+  transition: background 200ms ease, transform 200ms var(--ease-out);
+}
+.onb-dot.on { background: var(--accent); transform: scale(1.25); }
+.onb-later {
+  border: none; background: none; color: var(--hint); font-size: 14px;
+  font-family: inherit; cursor: pointer; margin-top: 14px; padding: 6px;
+}
+
+/* ---------- Друзья ---------- */
+.friend-row {
+  display: flex; align-items: center; gap: 12px;
+  padding: 11px 0; border-bottom: 1px solid var(--line);
+}
+.friend-row:last-child { border-bottom: none; }
+.friend-ava {
+  width: 38px; height: 38px; border-radius: 50%; flex-shrink: 0;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent); font-weight: 700; font-size: 15px;
+  display: flex; align-items: center; justify-content: center;
+}
+.friend-name { flex: 1; min-width: 0; font-weight: 600; font-size: 14.5px; }
+.friend-badge { font-size: 10.5px; color: var(--hint); }
+
+@media (prefers-reduced-motion: reduce) {
+  .page.active, .stagger > * { animation: none; opacity: 1; transform: none; }
+  .scan-line { animation-duration: 2.5s; }
+  #sheet { transition: opacity 200ms ease; }
+}
+</style>
+</head>
+<body>
+
+<div id="pages">
+  <div class="page" id="page-home"></div>
+  <div class="page" id="page-splits"></div>
+  <div class="page" id="page-scan"></div>
+  <div class="page" id="page-profile"></div>
+  <div class="page" id="page-bill"></div>
+</div>
+
+<nav id="tabbar">
+  <div class="inner">
+    <button class="tab" data-tab="home">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg>
+      <span data-i18n="tab_home"></span>
+    </button>
+    <button class="tab" data-tab="splits">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 20c.6-3.2 2.9-5 5.5-5s4.9 1.8 5.5 5"/><circle cx="17" cy="9" r="2.5"/><path d="M15.5 14.6c2.4.2 4.3 1.8 4.9 4.4"/></svg>
+      <span data-i18n="tab_splits"></span>
+    </button>
+    <button class="tab" data-tab="scan">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8V5a2 2 0 0 1 2-2h3"/><path d="M16 3h3a2 2 0 0 1 2 2v3"/><path d="M21 16v3a2 2 0 0 1-2 2h-3"/><path d="M8 21H5a2 2 0 0 1-2-2v-3"/><line x1="7" y1="12" x2="17" y2="12"/></svg>
+      <span data-i18n="tab_scan"></span>
+    </button>
+    <button class="tab" data-tab="profile">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"/><path d="M5 20.5c.8-3.8 3.6-5.8 7-5.8s6.2 2 7 5.8"/></svg>
+      <span data-i18n="tab_profile"></span>
+    </button>
+  </div>
+</nav>
+
+<div id="sheet-backdrop"></div>
+<div id="sheet"></div>
+<div id="toast"></div>
+
+<script>
+/* ============================================================
+   Конфигурация — поменять после деплоя (см. README)
+   ============================================================ */
+const CFG = window.PODELIM_CONFIG || {};
+const API_BASE = CFG.API_BASE || "https://YOUR-BACKEND-DOMAIN.example.com";
+const BOT_USERNAME = CFG.BOT_USERNAME || "YOUR_BOT_USERNAME";
+
+/* ============================================================
+   Локализация: ru / uz / en
+   ============================================================ */
+const I18N = {
+  ru: {
+    tab_home: "Главная", tab_splits: "Траты", tab_scan: "Скан", tab_profile: "Профиль",
+    hello: "Привет", spent_label: "Потрачено",
+    p_day: "День", p_week: "Неделя", p_month: "Месяц", p_all: "Всё время",
+    bills_n: "счетов", they_owe: "Мне должны", i_owe: "Я должен",
+    recent: "Недавние траты", no_recent: "Пока нет трат за этот период",
+    debts_detail: "Детали долгов", nobody: "Никто ничего не должен 🎉",
+    my_splits: "Мои счета", new_split: "Новая трата",
+    no_splits: "Здесь появятся ваши общие счета.\nСоздайте первый — вручную или по фото чека!",
+    participants_n: "участн.", my_share: "моя доля",
+    status_open: "делим", status_closed: "закрыт",
+    scan_title: "Скан чека", scan_sub: "Сфотографируйте чек — разложим по позициям автоматически",
+    scan_tap: "Нажмите, чтобы снять чек", scan_or: "или выберите фото из галереи",
+    scanning: "Распознаём чек…", scan_step1: "Фото загружено", scan_step2: "Читаем позиции",
+    scan_step3: "Считаем суммы", scan_fail: "Не получилось распознать чек. Попробуйте фото почётче.",
+    scan_tip: "Снимайте чек целиком, при хорошем свете, без бликов. Скриншоты и повёрнутые фото тоже читаем.",
+    scan_camera: "Снять камерой", scan_gallery: "Из галереи",
+    qr_title: "Оплатить по QR", qr_sub: "Payme, Click, Alif, Paynet — оплатим за вас, вернёте позже",
+    qr_step1: "1. QR-код для оплаты", qr_scan: "Сканировать QR", qr_photo: "Фото QR",
+    qr_got_text: "QR считан", qr_got_photo: "Фото QR добавлено", qr_change: "Заменить",
+    qr_step2: "2. Сколько оплатить", qr_amount_ph: "Сумма, сум",
+    qr_we_pay: "Оплатим за вас", qr_fee: "Комиссия", qr_return: "Вернуть",
+    qr_daily: "Если не вернуть за сутки — +{d} за каждые следующие сутки",
+    qr_send: "Отправить на оплату", qr_sent: "Заявка отправлена! Как только оплатим — придёт сообщение в бот.",
+    qr_my: "Мои оплаты по QR", qr_pending: "⏳ Ждёт оплаты", qr_paid: "✅ Оплачено", qr_rejected: "❌ Отклонено",
+    qr_settled: "🎉 Долг закрыт", qr_to_return: "Вернуть сейчас", qr_days: "дней просрочки",
+    qr_min: "Минимум 1 000 сум", qr_need_qr: "Сначала добавьте QR", qr_open_exists: "Сначала закройте прошлую оплату по QR",
+    qr_pay_share: "Оплатить мою долю по QR", qr_no_share: "Сначала отметьте свои позиции",
+    how_works: "Как это работает",
+    hw1: "Сфотографируйте чек или выберите фото", hw2: "ИИ разберёт позиции и суммы за секунды", hw3: "Отметьте своё — и поделите счёт с друзьями",
+    profile: "Профиль", phone: "Телефон", username: "Ник", lang: "Язык",
+    stat_bills: "счетов", stat_spent: "потрачено всего",
+    about: "Tolash — делите счета честно. Один платит, потом каждый видит свою точную долю.",
+    bill_back: "Назад", bill_hint: "Отметьте, что заказывали вы. Если блюдо общее — пусть каждый, кто его ел, тоже отметит его у себя.",
+    total: "Итого", add_item: "Добавить позицию", item_name: "Название", item_price: "Сумма", item_qty: "Кол-во",
+    add: "Добавить", invite: "Пригласить участников", calc: "Кто сколько должен",
+    calc_note: "Неотмеченные позиции поделены поровну между всеми участниками.",
+    edit_item: "Изменить позицию", save: "Сохранить", delete_item: "Удалить позицию",
+    rename: "Переименовать", confirm_choice: "Подтвердить мой выбор",
+    confirmed_you: "Выбор подтверждён", change_choice: "Изменить выбор",
+    confirm_hint: "Когда всё отметили — подтвердите выбор. Если создатель изменит позиции, подтверждения сбросятся и нужно будет проверить заново.",
+    all_confirmed: "Все участники подтвердили выбор ✅",
+    close_bill: "Закрыть счёт — все рассчитались", closed_ok: "Счёт закрыт ✅",
+    new_split_title: "Новая трата", split_name: "Название (кафе, поездка…)",
+    split_name_ph: "Например: Ужин в Plov Center", create: "Создать", creating: "Создаём…",
+    invite_text: "Скинь свою долю по чеку 👇",
+    added: "Добавлено ✅", saved: "Сохранено ✅", error: "Ошибка", removed: "Удалено",
+    open_via_tg: "Откройте приложение через Telegram-бота — напрямую в браузере оно не работает.",
+    loading: "Загрузка…", bill_not_found: "Счёт не найден или устарел.",
+    currency_uzs: "сум",
+    onb1_title: "Добро пожаловать в Tolash!",
+    onb1_sub: "Делите счета с друзьями честно — без споров и калькулятора",
+    choose_lang: "Выберите язык", continue_btn: "Продолжить",
+    onb_phone_t: "Подтвердите номер",
+    onb_phone_d: "Номер телефона нужен для входа в аккаунт и сохранения ваших счетов и долгов",
+    onb_phone_btn: "📱 Поделиться номером", phone_done: "Номер получен ✅", later: "Позже",
+    skip: "Пропустить", next: "Далее", lets_go: "Начать",
+    sl1_t: "Один чек — на всех",
+    sl1_d: "Платит один — делят все. Отсканируйте чек или впишите траты вручную: каждый отметит своё, и суммы сойдутся до копейки.",
+    sl2_t: "Долги под контролем",
+    sl2_d: "Всегда видно, кто должен вам и кому должны вы. Никаких неловких напоминаний — всё зафиксировано в приложении.",
+    sl3_t: "Понимайте свои траты",
+    sl3_d: "Статистика по дням, неделям и месяцам покажет, куда уходят деньги. Ваши личные финансы — под контролем.",
+    friends: "Друзья", invite_friend: "＋ Пригласить друга",
+    no_friends: "Пока нет друзей. Пригласите по ссылке — и добавляйте их в счёт в один тап.",
+    ref_share_text: "Присоединяйся к Tolash — делим счета честно и без споров 👇",
+    invited_you: "приглашён вами", friend_added: "Добавлен в счёт ✅",
+    add_participant: "Добавить участника", from_friends: "Из друзей",
+    or_guest: "Гость без Telegram", guest_name: "Имя гостя", add_guest: "Добавить гостя",
+    guest: "гость", pick_who: "Кто ел эту позицию?",
+    all_in_bill: "Все друзья уже в счёте",
+    retry: "Повторить",
+    err_net: "Не удалось загрузить данные. Бесплатный сервер мог «уснуть» — подождите 30–60 секунд и попробуйте снова.",
+    stat_friends: "друзей", stat_invited: "приглашено вами",
+  },
+  uz: {
+    tab_home: "Asosiy", tab_splits: "Xarajatlar", tab_scan: "Skan", tab_profile: "Profil",
+    hello: "Salom", spent_label: "Sarflandi",
+    p_day: "Kun", p_week: "Hafta", p_month: "Oy", p_all: "Hammasi",
+    bills_n: "ta chek", they_owe: "Menga qarz", i_owe: "Mening qarzim",
+    recent: "So'nggi xarajatlar", no_recent: "Bu davrda xarajatlar yo'q",
+    debts_detail: "Qarzlar tafsiloti", nobody: "Hech kim hech narsa qarz emas 🎉",
+    my_splits: "Mening cheklarim", new_split: "Yangi xarajat",
+    no_splits: "Bu yerda umumiy cheklaringiz ko'rinadi.\nBirinchisini yarating — qo'lda yoki chek surati orqali!",
+    participants_n: "ishtirokchi", my_share: "mening ulushim",
+    status_open: "bo'linmoqda", status_closed: "yopilgan",
+    scan_title: "Chekni skanerlash", scan_sub: "Chekni suratga oling — pozitsiyalarga o'zimiz ajratamiz",
+    scan_tap: "Chekni suratga olish uchun bosing", scan_or: "yoki galereyadan tanlang",
+    scanning: "Chek o'qilmoqda…", scan_step1: "Surat yuklandi", scan_step2: "Pozitsiyalar o'qilmoqda",
+    scan_step3: "Summalar hisoblanmoqda", scan_fail: "Chekni o'qib bo'lmadi. Aniqroq surat qiling.",
+    scan_tip: "Chekni to'liq, yaxshi yorug'likda, aks-siz suratga oling. Skrinshotlar va burilgan suratlarni ham o'qiymiz.",
+    scan_camera: "Kamera bilan olish", scan_gallery: "Galereyadan",
+    qr_title: "QR orqali to'lash", qr_sub: "Payme, Click, Alif, Paynet — siz uchun to'laymiz, keyin qaytarasiz",
+    qr_step1: "1. To'lov QR kodi", qr_scan: "QR skanerlash", qr_photo: "QR surati",
+    qr_got_text: "QR o'qildi", qr_got_photo: "QR surati qo'shildi", qr_change: "Almashtirish",
+    qr_step2: "2. Qancha to'lash kerak", qr_amount_ph: "Summa, so'm",
+    qr_we_pay: "Siz uchun to'laymiz", qr_fee: "Komissiya", qr_return: "Qaytarish",
+    qr_daily: "Bir kun ichida qaytarilmasa — har keyingi kun uchun +{d}",
+    qr_send: "To'lovga yuborish", qr_sent: "So'rov yuborildi! To'laganimizdan so'ng botga xabar keladi.",
+    qr_my: "QR to'lovlarim", qr_pending: "⏳ To'lov kutilmoqda", qr_paid: "✅ To'landi", qr_rejected: "❌ Rad etildi",
+    qr_settled: "🎉 Qarz yopildi", qr_to_return: "Hozir qaytarish", qr_days: "kun kechikish",
+    qr_min: "Kamida 1 000 so'm", qr_need_qr: "Avval QR qo'shing", qr_open_exists: "Avval oldingi QR to'lovni yoping",
+    qr_pay_share: "Ulushimni QR orqali to'lash", qr_no_share: "Avval o'z pozitsiyalaringizni belgilang",
+    how_works: "Bu qanday ishlaydi",
+    hw1: "Chekni suratga oling yoki rasm tanlang", hw2: "AI pozitsiyalar va summalarni soniyalarda ajratadi", hw3: "O'zingiznikini belgilang — chekni do'stlar bilan bo'ling",
+    profile: "Profil", phone: "Telefon", username: "Nik", lang: "Til",
+    stat_bills: "ta chek", stat_spent: "jami sarflandi",
+    about: "Tolash — cheklarni adolatli bo'ling. Bittangiz to'laydi, keyin har kim o'z aniq ulushini ko'radi.",
+    bill_back: "Orqaga", bill_hint: "O'zingiz buyurtma qilganingizni belgilang. Taom umumiy bo'lsa — uni yegan har bir kishi belgilasin.",
+    total: "Jami", add_item: "Pozitsiya qo'shish", item_name: "Nomi", item_price: "Summa", item_qty: "Soni",
+    add: "Qo'shish", invite: "Ishtirokchilarni taklif qilish", calc: "Kim qancha to'laydi",
+    calc_note: "Belgilanmagan pozitsiyalar barcha ishtirokchilar o'rtasida teng bo'lindi.",
+    edit_item: "Pozitsiyani o'zgartirish", save: "Saqlash", delete_item: "Pozitsiyani o'chirish",
+    rename: "Nomini o'zgartirish", confirm_choice: "Tanlovimni tasdiqlash",
+    confirmed_you: "Tanlov tasdiqlandi", change_choice: "Tanlovni o'zgartirish",
+    confirm_hint: "Hammasini belgilagach — tanlovni tasdiqlang. Yaratuvchi pozitsiyalarni o'zgartirsa, tasdiqlar bekor bo'ladi va qayta tekshirish kerak.",
+    all_confirmed: "Barcha ishtirokchilar tanlovni tasdiqladi ✅",
+    close_bill: "Chekni yopish — hamma hisoblashdi", closed_ok: "Chek yopildi ✅",
+    new_split_title: "Yangi xarajat", split_name: "Nomi (kafe, safar…)",
+    split_name_ph: "Masalan: Plov Centerda kechki ovqat", create: "Yaratish", creating: "Yaratilmoqda…",
+    invite_text: "Chek bo'yicha ulushingni tashla 👇",
+    added: "Qo'shildi ✅", saved: "Saqlandi ✅", error: "Xatolik", removed: "O'chirildi",
+    open_via_tg: "Ilovani Telegram-bot orqali oching — brauzerda to'g'ridan-to'g'ri ishlamaydi.",
+    loading: "Yuklanmoqda…", bill_not_found: "Chek topilmadi yoki eskirgan.",
+    currency_uzs: "so'm",
+    onb1_title: "Tolashga xush kelibsiz!",
+    onb1_sub: "Do'stlar bilan cheklarni adolatli bo'ling — bahs va kalkulyatorsiz",
+    choose_lang: "Tilni tanlang", continue_btn: "Davom etish",
+    onb_phone_t: "Raqamni tasdiqlang",
+    onb_phone_d: "Telefon raqami hisobga kirish hamda cheklar va qarzlaringizni saqlash uchun kerak",
+    onb_phone_btn: "📱 Raqamni ulashish", phone_done: "Raqam qabul qilindi ✅", later: "Keyinroq",
+    skip: "O'tkazib yuborish", next: "Keyingi", lets_go: "Boshlash",
+    sl1_t: "Bitta chek — hammaga",
+    sl1_d: "Bittangiz to'laydi — hamma bo'lishadi. Chekni skanerlang yoki qo'lda kiriting: har kim o'zinikini belgilaydi va summalar tiyin-tiyingacha to'g'ri chiqadi.",
+    sl2_t: "Qarzlar nazoratda",
+    sl2_d: "Kim sizga qarz va siz kimga qarzligingiz doim ko'rinib turadi. Noqulay eslatmalar yo'q — hammasi ilovada qayd etilgan.",
+    sl3_t: "Xarajatlaringizni tushuning",
+    sl3_d: "Kun, hafta va oy bo'yicha statistika pullar qayoqqa ketayotganini ko'rsatadi. Shaxsiy moliyangiz — nazorat ostida.",
+    friends: "Do'stlar", invite_friend: "＋ Do'st taklif qilish",
+    no_friends: "Hozircha do'stlar yo'q. Havola orqali taklif qiling — va ularni bir bosishda chekka qo'shing.",
+    ref_share_text: "Tolashga qo'shil — cheklarni adolatli va bahssiz bo'lamiz 👇",
+    invited_you: "siz taklif qilgansiz", friend_added: "Chekka qo'shildi ✅",
+    add_participant: "Ishtirokchi qo'shish", from_friends: "Do'stlardan",
+    or_guest: "Telegramsiz mehmon", guest_name: "Mehmon ismi", add_guest: "Mehmon qo'shish",
+    guest: "mehmon", pick_who: "Bu pozitsiyani kim yedi?",
+    all_in_bill: "Barcha do'stlar allaqachon chekda",
+    retry: "Qayta urinish",
+    err_net: "Ma'lumotlarni yuklab bo'lmadi. Bepul server «uxlab qolgan» bo'lishi mumkin — 30–60 soniya kutib, qayta urining.",
+    stat_friends: "do'stlar", stat_invited: "siz taklif qilgan",
+  },
+  en: {
+    tab_home: "Home", tab_splits: "Splits", tab_scan: "Scan", tab_profile: "Profile",
+    hello: "Hi", spent_label: "Spent",
+    p_day: "Day", p_week: "Week", p_month: "Month", p_all: "All time",
+    bills_n: "bills", they_owe: "Owed to me", i_owe: "I owe",
+    recent: "Recent expenses", no_recent: "No expenses in this period yet",
+    debts_detail: "Debt details", nobody: "Nobody owes anything 🎉",
+    my_splits: "My bills", new_split: "New expense",
+    no_splits: "Your shared bills will appear here.\nCreate the first one — manually or from a receipt photo!",
+    participants_n: "people", my_share: "my share",
+    status_open: "splitting", status_closed: "closed",
+    scan_title: "Scan receipt", scan_sub: "Take a photo of the receipt — we'll parse every item automatically",
+    scan_tap: "Tap to photograph a receipt", scan_or: "or pick one from the gallery",
+    scanning: "Reading the receipt…", scan_step1: "Photo uploaded", scan_step2: "Reading items",
+    scan_step3: "Calculating totals", scan_fail: "Couldn't read the receipt. Try a sharper photo.",
+    scan_tip: "Capture the whole receipt in good light, avoid glare. Screenshots and rotated photos work too.",
+    scan_camera: "Use camera", scan_gallery: "From gallery",
+    qr_title: "Pay by QR", qr_sub: "Payme, Click, Alif, Paynet — we pay for you, you return it later",
+    qr_step1: "1. Payment QR code", qr_scan: "Scan QR", qr_photo: "QR photo",
+    qr_got_text: "QR read", qr_got_photo: "QR photo added", qr_change: "Replace",
+    qr_step2: "2. Amount to pay", qr_amount_ph: "Amount, UZS",
+    qr_we_pay: "We pay for you", qr_fee: "Fee", qr_return: "To return",
+    qr_daily: "If not returned within a day — +{d} for every following day",
+    qr_send: "Send for payment", qr_sent: "Request sent! You'll get a bot message as soon as we pay.",
+    qr_my: "My QR payments", qr_pending: "⏳ Awaiting payment", qr_paid: "✅ Paid", qr_rejected: "❌ Declined",
+    qr_settled: "🎉 Debt closed", qr_to_return: "To return now", qr_days: "days overdue",
+    qr_min: "Minimum 1,000 UZS", qr_need_qr: "Add a QR first", qr_open_exists: "Close your previous QR payment first",
+    qr_pay_share: "Pay my share by QR", qr_no_share: "Mark your items first",
+    how_works: "How it works",
+    hw1: "Photograph the receipt or pick a photo", hw2: "AI parses items and totals in seconds", hw3: "Mark yours — and split with friends",
+    profile: "Profile", phone: "Phone", username: "Username", lang: "Language",
+    stat_bills: "bills", stat_spent: "total spent",
+    about: "Tolash — split bills fairly. One pays, then everyone sees their exact share.",
+    bill_back: "Back", bill_hint: "Mark what you ordered. If a dish was shared — everyone who had it should mark it too.",
+    total: "Total", add_item: "Add item", item_name: "Name", item_price: "Amount", item_qty: "Qty",
+    add: "Add", invite: "Invite participants", calc: "Who owes what",
+    calc_note: "Unclaimed items were split equally between all participants.",
+    edit_item: "Edit item", save: "Save", delete_item: "Delete item",
+    rename: "Rename", confirm_choice: "Confirm my choice",
+    confirmed_you: "Choice confirmed", change_choice: "Change my choice",
+    confirm_hint: "Once you've marked everything — confirm your choice. If the creator edits the items, all confirmations reset and everyone re-checks.",
+    all_confirmed: "All participants confirmed ✅",
+    close_bill: "Close bill — everyone settled", closed_ok: "Bill closed ✅",
+    new_split_title: "New expense", split_name: "Name (café, trip…)",
+    split_name_ph: "E.g.: Dinner at Plov Center", create: "Create", creating: "Creating…",
+    invite_text: "Send your share of the bill 👇",
+    added: "Added ✅", saved: "Saved ✅", error: "Error", removed: "Removed",
+    open_via_tg: "Open this app via the Telegram bot — it doesn't work directly in a browser.",
+    loading: "Loading…", bill_not_found: "Bill not found or expired.",
+    currency_uzs: "UZS",
+    onb1_title: "Welcome to Tolash!",
+    onb1_sub: "Split bills with friends fairly — no arguments, no calculator",
+    choose_lang: "Choose your language", continue_btn: "Continue",
+    onb_phone_t: "Confirm your number",
+    onb_phone_d: "Your phone number is used to sign in and keep your bills and debts safe",
+    onb_phone_btn: "📱 Share phone number", phone_done: "Number received ✅", later: "Later",
+    skip: "Skip", next: "Next", lets_go: "Get started",
+    sl1_t: "One receipt — for everyone",
+    sl1_d: "One person pays — everyone splits. Scan the receipt or add expenses manually: each marks their items and the totals match to the cent.",
+    sl2_t: "Debts under control",
+    sl2_d: "Always see who owes you and whom you owe. No awkward reminders — everything is recorded in the app.",
+    sl3_t: "Understand your spending",
+    sl3_d: "Daily, weekly and monthly stats show where your money goes. Your personal finances — under control.",
+    friends: "Friends", invite_friend: "＋ Invite a friend",
+    no_friends: "No friends yet. Invite them with your link — and add them to a bill in one tap.",
+    ref_share_text: "Join Tolash — split bills fairly, no arguments 👇",
+    invited_you: "invited by you", friend_added: "Added to the bill ✅",
+    add_participant: "Add participant", from_friends: "From friends",
+    or_guest: "Guest without Telegram", guest_name: "Guest name", add_guest: "Add guest",
+    guest: "guest", pick_who: "Who had this item?",
+    all_in_bill: "All friends are already in the bill",
+    retry: "Retry",
+    err_net: "Couldn't load data. The free server may be waking up — wait 30–60 seconds and try again.",
+    stat_friends: "friends", stat_invited: "invited by you",
+  },
+};
+
+// Миграция со старого названия (Podelim → Tolash): переносим язык и флаг
+// онбординга, чтобы у существующих пользователей ничего не сбросилось.
+try {
+  if (!localStorage.getItem("tolash_lang") && localStorage.getItem("podelim_lang"))
+    localStorage.setItem("tolash_lang", localStorage.getItem("podelim_lang"));
+  if (!localStorage.getItem("tolash_onboarded_v1") && localStorage.getItem("podelim_onboarded_v1"))
+    localStorage.setItem("tolash_onboarded_v1", "1");
+} catch (e) {}
+
+let LANG = localStorage.getItem("tolash_lang") || null;
+const t = (k) => (I18N[LANG] && I18N[LANG][k]) || I18N.ru[k] || k;
+
+function detectLang(tgUser) {
+  if (LANG) return LANG;
+  const code = ((tgUser && tgUser.language_code) || "ru").toLowerCase();
+  LANG = code.startsWith("uz") ? "uz" : code.startsWith("en") ? "en" : "ru";
+  return LANG;
+}
+
+/* ============================================================
+   Telegram + API
+   ============================================================ */
+const tg = window.Telegram.WebApp;
+tg.ready(); tg.expand();
+
+// Шапка и системные области Telegram — в цвет фона приложения, чтобы
+// приложение выглядело единым целым (без белой полосы сверху).
+function syncTelegramChrome() {
+  try {
+    tg.setHeaderColor("bg_color");
+    tg.setBackgroundColor("bg_color");
+    if (tg.setBottomBarColor) tg.setBottomBarColor("bg_color");
+  } catch (e) {}
+}
+syncTelegramChrome();
+try { tg.onEvent("themeChanged", syncTelegramChrome); } catch (e) {}
+
+// Fullscreen (Bot API 8.0): раскрываем приложение на весь экран, но только
+// на телефонах — на компьютере и в вебе fullscreen для Mini App выглядит
+// плохо, там остаётся обычное окно. Старые клиенты Telegram (< 8.0) метод
+// не знают — для них всё работает как раньше, просто без fullscreen.
+function enterFullscreen() {
+  try {
+    const mobile = tg.platform === "ios" || tg.platform === "android";
+    if (mobile && tg.isVersionAtLeast && tg.isVersionAtLeast("8.0") &&
+        tg.requestFullscreen && !tg.isFullscreen) {
+      tg.requestFullscreen();
+    }
+  } catch (e) {}
+}
+enterFullscreen();
+// Если клиент не смог войти в fullscreen — молча живём в обычном режиме
+try { tg.onEvent("fullscreenFailed", () => {}); } catch (e) {}
+// В fullscreen жест "свайп вниз" не должен случайно сворачивать приложение
+// при прокрутке списков (Bot API 7.7)
+try { if (tg.disableVerticalSwipes) tg.disableVerticalSwipes(); } catch (e) {}
+
+const initData = tg.initData || "";
+const me = (tg.initDataUnsafe && tg.initDataUnsafe.user) || {};
+detectLang(me);
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Прогреваем соединение (DNS + TLS) к API, пока пользователь смотрит онбординг.
+try { fetch(API_BASE + "/api/ping").catch(() => {}); } catch (e) {}
+
+async function api(path, options = {}) {
+  // GET-запросы повторяются до 2 раз (1с → 2.5с) на случай сетевого сбоя.
+  // Сервер на платном тарифе не засыпает, поэтому долгие ожидания не нужны.
+  // POST/DELETE не повторяем, чтобы не задвоить данные.
+  const method = (options.method || "GET").toUpperCase();
+  const canRetry = method === "GET";
+  const delays = [1000, 2500];
+
+  for (let attempt = 0; ; attempt++) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 15000);
+    try {
+      const res = await fetch(API_BASE + path, {
+        ...options,
+        signal: ctrl.signal,
+        headers: { "X-Telegram-Init-Data": initData, ...(options.headers || {}) },
+      });
+      if (!res.ok) {
+        // 5xx — сервер поднимается/упал: пробуем ещё; 4xx — повторять бессмысленно
+        if (res.status >= 500 && canRetry && attempt < delays.length) {
+          clearTimeout(timer);
+          await sleep(delays[attempt]);
+          continue;
+        }
+        throw new Error(`${res.status}: ${await res.text()}`);
+      }
+      return await res.json();
+    } catch (e) {
+      clearTimeout(timer);
+      const netFail = e.name === "AbortError" || e.name === "TypeError" || e instanceof TypeError;
+      if (netFail && canRetry && attempt < delays.length) {
+        await sleep(delays[attempt]);
+        continue;
+      }
+      throw e;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}
+
+// Экран ошибки с кнопкой "Повторить" — вместо вечных скелетонов
+function errorState(retryFn, err) {
+  const id = "retry_" + Math.random().toString(36).slice(2, 8);
+  setTimeout(() => {
+    const b = document.getElementById(id);
+    if (b) b.addEventListener("click", retryFn);
+  }, 0);
+  // 404 на новых эндпоинтах = на сервере задеплоен СТАРЫЙ backend
+  const outdated = err && String(err.message || "").startsWith("404");
+  const text = outdated
+    ? "На сервере старая версия backend — новые функции ему неизвестны. Загрузите папку backend/ на GitHub и дождитесь деплоя Render (Dashboard → Events: должно быть «Deploy live», а не «Deploy failed»)."
+    : t("err_net");
+  return `
+    <div class="empty">
+      <div class="ico">${outdated ? "🔄" : "📡"}</div>
+      <div class="t">${text}</div>
+      <button class="btn ghost small" id="${id}" style="margin-top:14px">↻ ${t("retry")}</button>
+    </div>`;
+}
+const apiJson = (path, method, body) =>
+  api(path, { method, body: JSON.stringify(body), headers: { "Content-Type": "application/json" } });
+
+/* ============================================================
+   Кэш GET-запросов (stale-while-revalidate).
+   Вкладка рисуется МГНОВЕННО из localStorage, а свежие данные
+   тихо подтягиваются в фоне и дорисовываются, только если
+   что-то изменилось и пользователь всё ещё на этом экране.
+   ============================================================ */
+const CACHE_NS = "tolash_cache:";
+function cacheRead(key) {
+  try {
+    const raw = localStorage.getItem(CACHE_NS + key);
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) { return null; }
+}
+function cacheWrite(key, data) {
+  try { localStorage.setItem(CACHE_NS + key, JSON.stringify(data)); } catch (e) {}
+}
+
+// Дедупликация: один и тот же запрос (предзагрузка + открытие вкладки)
+// не летит на сервер дважды — второй вызов получает тот же промис.
+const inflight = {};
+function fetchOnce(key, fetcher) {
+  if (!inflight[key]) {
+    inflight[key] = fetcher()
+      .then((data) => { cacheWrite(key, data); return data; })
+      .finally(() => { delete inflight[key]; });
+  }
+  return inflight[key];
+}
+
+// swr: если есть кэш — render(кэш) сразу; затем fetch и повторный render,
+// если данные изменились и guard() всё ещё истинен (экран не сменился).
+// Без кэша при ошибке сети бросает исключение — вызывающий покажет errorState.
+async function swr(key, fetcher, render, guard) {
+  const cached = cacheRead(key);
+  if (cached !== null) {
+    try { render(cached); } catch (e) {}
+  }
+  try {
+    const fresh = await fetchOnce(key, fetcher);
+    if (JSON.stringify(fresh) === JSON.stringify(cached)) return;
+    if (!guard || guard()) render(fresh);
+  } catch (e) {
+    if (cached === null) throw e; // кэша нет — наверху покажут экран ошибки
+  }
+}
+
+// Тёплый старт: сразу после входа тихо загружаем данные всех вкладок,
+// чтобы переключение между ними было мгновенным.
+function prefetchAll() {
+  // Один запрос /api/me/home отдаёт summary + debts + bills + профиль и
+  // раскладывается в кэш под теми же ключами, которыми пользуются вкладки.
+  const homeKey = "home_" + period;
+  const homeP = fetchOnce("__home_" + period, () => api(`/api/me/home?period=${period}`))
+    .then((h) => {
+      cacheWrite(homeKey, [h.summary, h.debts]);
+      cacheWrite("bills", h.bills);
+      return h;
+    });
+  if (!inflight[homeKey]) inflight[homeKey] = homeP.then((h) => [h.summary, h.debts]).finally(() => { delete inflight[homeKey]; });
+  if (!inflight["bills"]) inflight["bills"] = homeP.then((h) => h.bills).finally(() => { delete inflight["bills"]; });
+  homeP.catch(() => {});
+  fetchOnce("profile", async () => ({
+    prof: await homeP.then((h) => h.profile).catch(() => api("/api/me").catch(() => null)),
+    friends: await api("/api/friends").catch(() => []),
+  })).catch(() => {});
+}
+
+/* ============================================================
+   Утилиты
+   ============================================================ */
+function fmt(n, currency) {
+  const num = Number(n) || 0;
+  const isUZS = !currency || currency === "UZS";
+  const s = num.toLocaleString("ru-RU", { maximumFractionDigits: isUZS ? 0 : 2 });
+  const cur = isUZS ? t("currency_uzs") : currency;
+  return `${s} ${cur}`;
+}
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+function fmtDate(iso) {
+  const d = new Date(iso), now = new Date();
+  const days = Math.floor((now - d) / 86400000);
+  if (days === 0) return d.toLocaleTimeString(LANG === "en" ? "en-GB" : "ru-RU", { hour: "2-digit", minute: "2-digit" });
+  return d.toLocaleDateString(LANG === "en" ? "en-GB" : "ru-RU", { day: "numeric", month: "short" });
+}
+
+let toastTimer;
+function toast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), 2200);
+}
+function haptic(type = "light") {
+  try { tg.HapticFeedback.impactOccurred(type); } catch (e) {}
+}
+
+const checkSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5l5 5L19.5 7"/></svg>`;
+const skeletons = (n = 3, h = 76) =>
+  Array.from({ length: n }, () => `<div class="skel" style="height:${h}px"></div>`).join("");
+
+/* ============================================================
+   Навигация по вкладкам
+   ============================================================ */
+let currentTab = "home";
+let currentBillId = new URLSearchParams(window.location.search).get("startapp") ||
+  (tg.initDataUnsafe && tg.initDataUnsafe.start_param) || null;
+
+function applyTabLabels() {
+  document.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = t(el.dataset.i18n); });
+}
+
+function showTab(tab, push = true) {
+  currentTab = tab;
+  document.querySelectorAll(".page").forEach((p) => p.classList.remove("active"));
+  document.getElementById("page-" + tab).classList.add("active");
+  document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
+  window.scrollTo(0, 0);
+  if (tab === "home") renderHome();
+  if (tab === "splits") renderSplits();
+  if (tab === "scan") renderScan();
+  if (tab === "profile") renderProfile();
+}
+
+document.querySelectorAll(".tab").forEach((b) =>
+  b.addEventListener("click", () => { haptic(); showTab(b.dataset.tab); }));
+
+/* ============================================================
+   Страница 1 — Главная
+   ============================================================ */
+let period = "month";
+
+async function renderHome() {
+  const el = document.getElementById("page-home");
+  const name = esc(me.first_name || "");
+  const myPeriod = period;
+  const key = "home_" + myPeriod;
+  if (!cacheRead(key)) {
+    el.innerHTML = `
+      <h1>${t("hello")}${name ? ", " + name : ""} 👋</h1>
+          <div class="skel" style="height:150px"></div>
+      <div class="skel" style="height:78px"></div>
+      ${skeletons(2)}
+    `;
+  }
+  try {
+    await swr(
+      key,
+      () => Promise.all([api(`/api/me/summary?period=${myPeriod}`), api(`/api/me/debts`)]),
+      ([summary, debts]) => renderHomeContent(el, summary, debts),
+      () => currentTab === "home" && period === myPeriod && el.classList.contains("active"),
+    );
+  } catch (e) {
+    el.innerHTML = `<h1>${t("hello")} 👋</h1>` + errorState(renderHome, e);
+  }
+}
+
+function renderHomeContent(el, summary, debts) {
+  const name = esc(me.first_name || "");
+  const periods = [["day", "p_day"], ["week", "p_week"], ["month", "p_month"], ["all", "p_all"]];
+  const owedMe = Number(debts.total_owed_to_me);
+  const iOwe = Number(debts.total_i_owe);
+
+  const recent = (summary.bills || []).slice(0, 6).map((b) => `
+    <div class="card pressable bill-card" data-bill="${b.id}">
+      <div class="bill-icon">🧾</div>
+      <div class="bill-info">
+        <div class="bill-title">${esc(b.title)}</div>
+        <div class="bill-meta">${fmtDate(b.created_at)}</div>
+      </div>
+      <div class="bill-right"><div class="bill-sum money">${fmt(b.amount, b.currency)}</div></div>
+    </div>`).join("");
+
+  const debtRows = (list, sign, cls) => list.map((d) => `
+    <div class="debt-list-row">
+      <span>${esc(d.name)}</span>
+      <b class="money" style="color:var(--${cls})">${sign}${fmt(d.amount)}</b>
+    </div>`).join("");
+
+  el.innerHTML = `
+    <h1>${t("hello")}${name ? ", " + name : ""} 👋</h1>
+    
+    <div class="hero">
+      <div class="label">${t("spent_label")}</div>
+      <div class="big money">${fmt(summary.total)}</div>
+      <div class="meta">${summary.bills_count} ${t("bills_n")}</div>
+      <div class="seg">
+        ${periods.map(([p, k]) => `<button data-p="${p}" class="${p === period ? "on" : ""}">${t(k)}</button>`).join("")}
+      </div>
+    </div>
+
+    <div class="debt-row stagger">
+      <div class="debt-card pressable" id="owedMeCard">
+        <div class="t">${t("they_owe")}</div>
+        <div class="v pos money">+${fmt(owedMe)}</div>
+      </div>
+      <div class="debt-card pressable" id="iOweCard">
+        <div class="t">${t("i_owe")}</div>
+        <div class="v neg money">−${fmt(iOwe)}</div>
+      </div>
+    </div>
+
+    <div id="debtDetail" style="display:none" class="card">
+      <div class="section-title" style="margin:0 0 6px">${t("debts_detail")}</div>
+      ${(debts.they_owe_me.length || debts.i_owe.length)
+        ? debtRows(debts.they_owe_me, "+", "green") + debtRows(debts.i_owe, "−", "red")
+        : `<div class="empty" style="padding:14px"><div class="t">${t("nobody")}</div></div>`}
+    </div>
+
+    <div class="section-title">${t("recent")}</div>
+    <div class="stagger">
+      ${recent || `<div class="empty"><div class="ico">🌱</div><div class="t">${t("no_recent")}</div></div>`}
+    </div>
+  `;
+
+  el.querySelectorAll(".seg button").forEach((b) =>
+    b.addEventListener("click", () => { haptic(); period = b.dataset.p; renderHome(); }));
+  const toggleDebts = () => {
+    haptic();
+    const d = el.querySelector("#debtDetail");
+    d.style.display = d.style.display === "none" ? "block" : "none";
+  };
+  el.querySelector("#owedMeCard").addEventListener("click", toggleDebts);
+  el.querySelector("#iOweCard").addEventListener("click", toggleDebts);
+  el.querySelectorAll("[data-bill]").forEach((c) =>
+    c.addEventListener("click", () => openBill(c.dataset.bill)));
+}
+
+/* ============================================================
+   Страница 2 — Траты (мои счета)
+   ============================================================ */
+async function renderSplits() {
+  const el = document.getElementById("page-splits");
+  if (!cacheRead("bills")) {
+    el.innerHTML = `<h1>${t("my_splits")}</h1><div class="sub">Tolash</div>${skeletons(4)}`;
+  }
+  try {
+    await swr(
+      "bills",
+      () => api("/api/me/bills"),
+      (bills) => renderSplitsContent(el, bills),
+      () => currentTab === "splits" && el.classList.contains("active"),
+    );
+  } catch (e) {
+    el.innerHTML = `<h1>${t("my_splits")}</h1>` + errorState(renderSplits, e);
+  }
+}
+
+function renderSplitsContent(el, bills) {
+  const cards = bills.map((b) => `
+      <div class="card pressable bill-card" data-bill="${b.id}">
+        <div class="bill-icon">${b.is_creator ? "👑" : "🧾"}</div>
+        <div class="bill-info">
+          <div class="bill-title">${esc(b.title)}</div>
+          <div class="bill-meta">${fmtDate(b.created_at)} · ${b.participants} ${t("participants_n")} · ${t("my_share")}: <span class="money">${fmt(b.my_share, b.currency)}</span></div>
+        </div>
+        <div class="bill-right">
+          <div class="bill-sum money">${fmt(b.total, b.currency)}</div>
+          <span class="chip ${b.status === "closed" ? "closed" : ""}">${b.status === "closed" ? t("status_closed") : t("status_open")}</span>
+        </div>
+      </div>`).join("");
+
+    el.innerHTML = `
+      <h1>${t("my_splits")}</h1>
+            <button class="btn" id="newSplitBtn">＋ ${t("new_split")}</button>
+      <div style="height:14px"></div>
+      <div class="stagger">
+        ${cards || `<div class="empty"><div class="ico">🧾</div><div class="t">${t("no_splits").replace(/\n/g, "<br>")}</div></div>`}
+      </div>
+    `;
+  el.querySelector("#newSplitBtn").addEventListener("click", openNewSplitSheet);
+  el.querySelectorAll("[data-bill]").forEach((c) =>
+    c.addEventListener("click", () => openBill(c.dataset.bill)));
+}
+
+function openNewSplitSheet() {
+  haptic();
+  openSheet(`
+    <div class="sheet-title">${t("new_split_title")}</div>
+    <div class="field">
+      <label>${t("split_name")}</label>
+      <input id="splitName" placeholder="${t("split_name_ph")}" maxlength="60">
+    </div>
+    <button class="btn" id="createSplitBtn">${t("create")}</button>
+  `);
+  const btn = document.getElementById("createSplitBtn");
+  btn.addEventListener("click", async () => {
+    const name = document.getElementById("splitName").value.trim();
+    if (!name) return;
+    btn.disabled = true; btn.textContent = t("creating");
+    try {
+      const bill = await apiJson("/api/bills/manual", "POST", { title: name, currency: "UZS", items: [] });
+      closeSheet();
+      openBill(bill.id);
+    } catch (e) {
+      toast(t("error") + ": " + e.message);
+      btn.disabled = false; btn.textContent = t("create");
+    }
+  });
+  setTimeout(() => document.getElementById("splitName").focus(), 420);
+}
+
+/* ============================================================
+   Страница 3 — Скан чека
+   ============================================================ */
+function renderScan() {
+  const el = document.getElementById("page-scan");
+  el.innerHTML = `
+    <h1>${t("scan_title")}</h1>
+    <div class="sub">${t("scan_sub")}</div>
+
+    <div class="hero" style="text-align:center;padding:26px 16px 22px">
+      <div style="font-size:52px;line-height:1">🧾</div>
+      <div style="font-size:17px;font-weight:800;margin-top:10px">${t("scan_tap")}</div>
+      <div style="display:flex;gap:10px;margin-top:16px">
+        <label for="cameraInput" style="flex:1;background:rgba(255,255,255,.94);color:#1a7a56;border-radius:14px;padding:13px 6px;font-weight:700;font-size:14px;cursor:pointer;transition:transform 160ms var(--ease-out)" class="pressable">📷 ${t("scan_camera")}</label>
+        <label for="galleryInput" style="flex:1;background:rgba(255,255,255,.18);color:#fff;border:1.5px solid rgba(255,255,255,.5);border-radius:14px;padding:13px 6px;font-weight:700;font-size:14px;cursor:pointer" class="pressable">🖼 ${t("scan_gallery")}</label>
+      </div>
+    </div>
+    <!-- Камера: capture заставляет открыть камеру. Галерея: БЕЗ capture,
+         иначе Telegram/Android не дают выбрать существующее фото -->
+    <input type="file" id="cameraInput" accept="image/*" capture="environment">
+    <input type="file" id="galleryInput" accept="image/*">
+
+    <div class="card pressable" id="qrPayCard" style="display:flex;align-items:center;gap:12px;cursor:pointer">
+      <div style="font-size:34px;line-height:1">💳</div>
+      <div style="flex:1;min-width:0">
+        <div style="font-weight:800;font-size:16px">${t("qr_title")}</div>
+        <div style="font-size:12.5px;color:var(--hint);margin-top:2px">${t("qr_sub")}</div>
+      </div>
+      <div style="font-size:24px;color:var(--hint)">›</div>
+    </div>
+    <div id="qrList"></div>
+
+    <div class="section-title">${t("how_works")}</div>
+    <div class="card stagger">
+      <div class="step-row done" style="color:var(--text)"><div class="step-dot" style="border-color:var(--accent);background:color-mix(in srgb, var(--accent) 14%, transparent);color:var(--accent)">1</div>${t("hw1")}</div>
+      <div class="step-row done" style="color:var(--text)"><div class="step-dot" style="border-color:var(--accent);background:color-mix(in srgb, var(--accent) 14%, transparent);color:var(--accent)">2</div>${t("hw2")}</div>
+      <div class="step-row done" style="color:var(--text)"><div class="step-dot" style="border-color:var(--accent);background:color-mix(in srgb, var(--accent) 14%, transparent);color:var(--accent)">3</div>${t("hw3")}</div>
+    </div>
+
+    <div class="card">
+      <div style="font-size:13.5px;color:var(--hint);line-height:1.55">💡 ${t("scan_tip")}</div>
+    </div>
+  `;
+  el.querySelector("#cameraInput").addEventListener("change", onPhotoSelected);
+  el.querySelector("#galleryInput").addEventListener("change", onPhotoSelected);
+  el.querySelector("#qrPayCard").addEventListener("click", () => { haptic(); openQrPay(); });
+  loadQrList();
+}
+
+/* ============================================================
+   Оплата по QR: человек сканирует QR и подтверждает сумму →
+   заявка уходит оператору → оператор платит → долг с комиссией.
+   ============================================================ */
+let qrDraft = null;     // { text, file, amount, billId }
+let qrPollTimer = null;
+
+function qrCard(p) {
+  const st = { pending: t("qr_pending"), paid: t("qr_paid"), rejected: t("qr_rejected"), settled: t("qr_settled") }[p.status] || p.status;
+  let extra = "";
+  if (p.status === "paid") {
+    extra = `
+      <div class="split-row"><span>${t("qr_to_return")}</span><b class="money" style="color:var(--red)">${fmt(p.to_return)}</b></div>
+      <div style="font-size:12px;color:var(--hint);line-height:1.45">
+        ${fmt(p.amount)} + ${t("qr_fee").toLowerCase()} ${fmt(p.fee)}${p.days ? ` + ${p.days} × ${fmt(p.daily)} (${p.days} ${t("qr_days")})` : ""}<br>
+        ${t("qr_daily").replace("{d}", fmt(p.daily))}
+      </div>`;
+  } else if (p.status === "settled") {
+    extra = `<div style="font-size:12.5px;color:var(--hint)">${t("qr_return")}: ${fmt(p.to_return)}</div>`;
+  }
+  return `
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;gap:8px;align-items:center">
+        <b class="money">${fmt(p.amount)}</b>
+        <span style="font-size:13px;font-weight:600">${st}</span>
+      </div>
+      <div style="font-size:12px;color:var(--hint);margin:2px 0 4px">${fmtDate(p.created_at)}</div>
+      ${extra}
+    </div>`;
+}
+
+async function loadQrList() {
+  clearTimeout(qrPollTimer);
+  const box = document.getElementById("qrList");
+  if (!box) return;
+  try {
+    const list = await api("/api/qr");
+    if (!document.getElementById("qrList")) return;
+    box.innerHTML = list.length ? `<div class="section-title">${t("qr_my")}</div>` + list.map(qrCard).join("") : "";
+    // Пока есть заявка «ждёт оплаты» и человек на этом экране — тихо обновляем статус
+    if (list.some((p) => p.status === "pending")) {
+      qrPollTimer = setTimeout(() => {
+        if (currentTab === "scan" && document.getElementById("page-scan").classList.contains("active")) loadQrList();
+      }, 8000);
+    }
+  } catch (e) { /* список не критичен — молча пропускаем */ }
+}
+
+function openQrPay(prefill = {}) {
+  qrDraft = { text: "", file: null, amount: prefill.amount ? Math.round(prefill.amount) : "", billId: prefill.billId || null };
+  document.querySelectorAll(".page").forEach((p) => p.classList.remove("active"));
+  const el = document.getElementById("page-scan");
+  el.classList.add("active");
+  currentTab = "scan";
+  document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("on", b.dataset.tab === "scan"));
+  window.scrollTo(0, 0);
+  renderQrPay();
+}
+
+function renderQrPay() {
+  const el = document.getElementById("page-scan");
+  const d = qrDraft;
+  const canScan = !!(tg.showScanQrPopup && tg.isVersionAtLeast && tg.isVersionAtLeast("6.4"));
+  const have = d.text || d.file;
+  const qrBlock = have ? `
+      <div style="display:flex;align-items:center;gap:10px">
+        ${d.file ? `<img src="${URL.createObjectURL(d.file)}" style="width:56px;height:56px;object-fit:cover;border-radius:10px">` : `<div style="font-size:30px">✅</div>`}
+        <div style="flex:1;min-width:0">
+          <div style="font-weight:700">${d.file ? t("qr_got_photo") : t("qr_got_text")}</div>
+          ${d.text ? `<div style="font-size:12px;color:var(--hint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(d.text)}</div>` : ""}
+        </div>
+        <button class="btn ghost small" id="qrReset">${t("qr_change")}</button>
+      </div>` : `
+      <div style="display:flex;gap:10px">
+        ${canScan ? `<button class="btn small" id="qrScanBtn" style="flex:1">📷 ${t("qr_scan")}</button>` : ""}
+        <label for="qrPhotoInput" class="btn ghost small pressable" style="flex:1;text-align:center;cursor:pointer">🖼 ${t("qr_photo")}</label>
+      </div>`;
+  el.innerHTML = `
+    <button class="back-btn" id="qrBack">‹ ${t("bill_back")}</button>
+    <h1>💳 ${t("qr_title")}</h1>
+    <div class="sub">${t("qr_sub")}</div>
+
+    <div class="section-title">${t("qr_step1")}</div>
+    <div class="card">${qrBlock}</div>
+    <input type="file" id="qrPhotoInput" accept="image/*">
+
+    <div class="section-title">${t("qr_step2")}</div>
+    <div class="card">
+      <div class="field" style="margin-bottom:6px">
+        <input id="qrAmount" type="number" inputmode="numeric" min="0" placeholder="${t("qr_amount_ph")}" value="${d.amount || ""}">
+      </div>
+      <div id="qrQuote"></div>
+    </div>
+
+    <button class="btn" id="qrSend">${t("qr_send")}</button>
+  `;
+  el.querySelector("#qrBack").addEventListener("click", () => showTab("scan"));
+  const photoInput = el.querySelector("#qrPhotoInput");
+  photoInput.addEventListener("change", (e) => {
+    const f = e.target.files[0];
+    if (f) { d.file = f; haptic("medium"); renderQrPay(); }
+  });
+  const scanBtn = el.querySelector("#qrScanBtn");
+  if (scanBtn) scanBtn.addEventListener("click", () => {
+    haptic();
+    tg.showScanQrPopup({ text: t("qr_step1") }, (data) => {
+      if (!data) return false;
+      d.text = String(data);
+      haptic("medium");
+      setTimeout(renderQrPay, 0);
+      return true; // закрыть окно сканера
+    });
+  });
+  const reset = el.querySelector("#qrReset");
+  if (reset) reset.addEventListener("click", () => { d.text = ""; d.file = null; renderQrPay(); });
+
+  const amountEl = el.querySelector("#qrAmount");
+  const quoteEl = el.querySelector("#qrQuote");
+  let qt;
+  const updateQuote = () => {
+    d.amount = amountEl.value;
+    const a = Math.round(Number(amountEl.value) || 0);
+    clearTimeout(qt);
+    if (a < 1000) { quoteEl.innerHTML = a > 0 ? `<div style="font-size:12.5px;color:var(--hint)">${t("qr_min")}</div>` : ""; return; }
+    qt = setTimeout(async () => {
+      try {
+        const q = await api(`/api/qr/quote?amount=${a}`);
+        if (Math.round(Number(amountEl.value) || 0) !== a) return;
+        quoteEl.innerHTML = `
+          <div class="split-row"><span>${t("qr_we_pay")}</span><b class="money">${fmt(q.amount)}</b></div>
+          <div class="split-row"><span>${t("qr_fee")}</span><b class="money">${fmt(q.fee)}</b></div>
+          <div class="total-row"><span>${t("qr_return")}</span><span class="money">${fmt(q.to_return)}</span></div>
+          <div style="font-size:12px;color:var(--hint);margin-top:6px;line-height:1.45">${t("qr_daily").replace("{d}", fmt(q.daily))}</div>`;
+      } catch (e) { quoteEl.innerHTML = ""; }
+    }, 300);
+  };
+  amountEl.addEventListener("input", updateQuote);
+  if (d.amount) updateQuote();
+
+  el.querySelector("#qrSend").addEventListener("click", async (ev) => {
+    const a = Math.round(Number(amountEl.value) || 0);
+    if (!d.text && !d.file) { toast(t("qr_need_qr")); return; }
+    if (a < 1000) { toast(t("qr_min")); return; }
+    const btn = ev.currentTarget;
+    btn.disabled = true;
+    haptic("medium");
+    const form = new FormData();
+    form.append("amount", String(a));
+    form.append("qr_text", d.text || "");
+    if (d.billId) form.append("bill_id", String(d.billId));
+    if (d.file) form.append("photo", d.file);
+    try {
+      await api("/api/qr", { method: "POST", body: form });
+      qrDraft = null;
+      try { tg.HapticFeedback.notificationOccurred("success"); } catch (e) {}
+      showTab("scan");
+      toast(t("qr_sent"));
+    } catch (e) {
+      btn.disabled = false;
+      toast(String(e.message || "").startsWith("409") ? t("qr_open_exists") : t("error") + ": " + e.message);
+    }
+  });
+}
+
+async function onPhotoSelected(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  haptic("medium");
+  const el = document.getElementById("page-scan");
+  el.innerHTML = `
+    <h1>${t("scan_title")}</h1>
+    <div class="scanning">
+      <div class="scan-frame"><div class="scan-line"></div></div>
+      <div style="font-weight:700;font-size:16px">${t("scanning")}</div>
+      <div style="max-width:240px;margin:16px auto 0;text-align:left">
+        <div class="step-row done"><div class="step-dot">✓</div>${t("scan_step1")}</div>
+        <div class="step-row" id="st2"><div class="step-dot"></div>${t("scan_step2")}</div>
+        <div class="step-row" id="st3"><div class="step-dot"></div>${t("scan_step3")}</div>
+      </div>
+    </div>
+  `;
+  const st2 = setTimeout(() => { const s = document.getElementById("st2"); if (s) { s.classList.add("done"); s.querySelector(".step-dot").textContent = "✓"; } }, 1800);
+  const st3 = setTimeout(() => { const s = document.getElementById("st3"); if (s) { s.classList.add("done"); s.querySelector(".step-dot").textContent = "✓"; } }, 3600);
+
+  const form = new FormData();
+  form.append("photo", file);
+  try {
+    const bill = await api("/api/bills", { method: "POST", body: form });
+    clearTimeout(st2); clearTimeout(st3);
+    haptic("medium");
+    openBill(bill.id);
+  } catch (err) {
+    clearTimeout(st2); clearTimeout(st3);
+    renderScan();
+    toast(t("scan_fail"));
+  }
+}
+
+/* ============================================================
+   Страница 4 — Профиль
+   ============================================================ */
+function referralLink() {
+  // ?start= (а не ?startapp=) — работает без настройки Main Mini App:
+  // бот сам зафиксирует дружбу и даст кнопку открытия приложения
+  return `https://t.me/${BOT_USERNAME}?start=ref_${me.id}`;
+}
+
+function shareReferral() {
+  haptic();
+  const link = referralLink();
+  const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(t("ref_share_text"))}`;
+  try { tg.openTelegramLink(shareUrl); }
+  catch (e) { navigator.clipboard.writeText(link); toast("🔗 " + link); }
+}
+
+async function renderProfile() {
+  const el = document.getElementById("page-profile");
+  if (!cacheRead("profile")) {
+    el.innerHTML = `<h1>${t("profile")}</h1>${skeletons(4, 70)}`;
+  }
+  await swr(
+    "profile",
+    async () => ({
+      prof: await api("/api/me").catch(() => null),
+      friends: await api("/api/friends").catch(() => []),
+    }),
+    ({ prof, friends }) => renderProfileContent(el, prof, friends),
+    () => currentTab === "profile" && el.classList.contains("active"),
+  ).catch(() => {});
+}
+
+function renderProfileContent(el, prof, friends) {
+  const friendRows = friends.map((f) => `
+    <div class="friend-row">
+      <div class="friend-ava">${esc((f.name || "?").charAt(0).toUpperCase())}</div>
+      <div class="friend-name">${esc(f.name)}
+        ${f.username ? `<div class="friend-badge">@${esc(f.username)}</div>` : ""}
+      </div>
+      ${f.invited_by_me ? `<span class="chip closed">${t("invited_you")}</span>` : ""}
+    </div>`).join("");
+
+  const initial = esc((me.first_name || "?").charAt(0).toUpperCase());
+  const photo = me.photo_url ? `style="background-image:url('${esc(me.photo_url)}')"` : "";
+
+  el.innerHTML = `
+    <h1>${t("profile")}</h1>
+    
+    <div class="card">
+      <div class="profile-head">
+        <div class="avatar-big" ${photo}>${me.photo_url ? "" : initial}</div>
+        <div>
+          <div style="font-size:18px;font-weight:700">${esc(me.first_name || "")} ${esc(me.last_name || "")}</div>
+          ${me.username ? `<div style="color:var(--hint);font-size:13.5px">@${esc(me.username)}</div>` : ""}
+        </div>
+      </div>
+      ${prof && prof.phone ? `<div class="prof-row"><span class="k">${t("phone")}</span><span>+${esc(prof.phone).replace(/^\+/, "")}</span></div>` : ""}
+    </div>
+
+    <div class="stat-grid stagger">
+      <div class="stat-cell"><div class="v money">${prof ? prof.bills_count : "—"}</div><div class="t">${t("stat_bills")}</div></div>
+      <div class="stat-cell"><div class="v money">${prof ? fmt(prof.total_spent) : "—"}</div><div class="t">${t("stat_spent")}</div></div>
+    </div>
+    <div class="stat-grid stagger" style="margin-top:10px">
+      <div class="stat-cell"><div class="v money">${prof ? prof.friends_count : friends.length}</div><div class="t">${t("stat_friends")}</div></div>
+      <div class="stat-cell"><div class="v money">${prof ? prof.invited_count : "—"}</div><div class="t">${t("stat_invited")}</div></div>
+    </div>
+
+    <div class="section-title">${t("friends")}</div>
+    <button class="btn" id="inviteFriendBtn">${t("invite_friend")}</button>
+    <div class="card" style="margin-top:10px">
+      ${friendRows || `<div class="empty" style="padding:16px"><div class="t">${t("no_friends")}</div></div>`}
+    </div>
+
+    <div class="section-title">${t("lang")}</div>
+    <div class="lang-row">
+      <div class="lang-pill ${LANG === "ru" ? "on" : ""}" data-lang="ru">Русский</div>
+      <div class="lang-pill ${LANG === "uz" ? "on" : ""}" data-lang="uz">O'zbekcha</div>
+      <div class="lang-pill ${LANG === "en" ? "on" : ""}" data-lang="en">English</div>
+    </div>
+
+    <div class="card" style="margin-top:20px">
+      <div style="font-size:13.5px;color:var(--hint);line-height:1.55">🤝 ${t("about")}</div>
+    </div>
+  `;
+
+  el.querySelector("#inviteFriendBtn").addEventListener("click", shareReferral);
+  el.querySelectorAll(".lang-pill").forEach((p) =>
+    p.addEventListener("click", async () => {
+      haptic();
+      LANG = p.dataset.lang;
+      localStorage.setItem("tolash_lang", LANG);
+      applyTabLabels();
+      renderProfile();
+      toast(t("saved"));
+      try { await apiJson("/api/me/lang", "POST", { lang: LANG }); } catch (e) {}
+    }));
+}
+
+/* ============================================================
+   Экран счёта (открывается поверх вкладок)
+   ============================================================ */
+async function openBill(billId) {
+  currentBillId = billId;
+  document.querySelectorAll(".page").forEach((p) => p.classList.remove("active"));
+  const el = document.getElementById("page-bill");
+  el.classList.add("active");
+  window.scrollTo(0, 0);
+  const key = "bill_" + billId;
+  if (!cacheRead(key)) {
+    el.innerHTML = `<button class="back-btn" id="backBtn">‹ ${t("bill_back")}</button>${skeletons(3)}`;
+    el.querySelector("#backBtn").addEventListener("click", () => showTab(currentTab));
+  }
+  try {
+    await swr(
+      key,
+      () => api(`/api/bills/${billId}`),
+      (bill) => renderBillView(el, bill),
+      () => String(currentBillId) === String(billId) && el.classList.contains("active"),
+    );
+  } catch (e) {
+    el.innerHTML = `
+      <button class="back-btn" id="backBtn">‹ ${t("bill_back")}</button>
+      <div class="empty"><div class="ico">🔍</div><div class="t">${t("bill_not_found")}</div></div>`;
+    el.querySelector("#backBtn").addEventListener("click", () => showTab(currentTab));
+  }
+}
+
+function renderBillView(el, bill) {
+  const isCreator = bill.creator_id === me.id;
+  const isOpen = bill.status !== "closed";
+  const myP = bill.participants.find((p) => p.user_id === me.id);
+  const myConfirmed = !!(myP && myP.confirmed);
+
+  const guests = bill.participants.filter((p) => p.is_guest);
+  const hasGuests = guests.length > 0;
+
+  const rows = bill.items.map((item) => {
+    const myShare = item.shares.find((s) => s.user_id === me.id);
+    const chips = item.shares.map((s) => {
+      const p = bill.participants.find((x) => x.user_id === s.user_id);
+      const nm = p ? (p.name || s.user_id) : s.user_id;
+      const g = p && p.is_guest ? "👤 " : "";
+      return `<span class="avatar-chip ${s.user_id === me.id ? "me" : ""}">${g}${esc(nm)}</span>`;
+    }).join("");
+    const guestBtn = hasGuests && isOpen
+      ? `<span class="avatar-chip guest-assign" data-gitem="${item.id}" style="cursor:pointer;border:1.5px dashed color-mix(in srgb, var(--hint) 45%, transparent);background:transparent">👤＋</span>`
+      : "";
+    return `
+      <div class="item-row">
+        <div class="checkbox ${myShare ? "on" : ""}" data-check="${item.id}" data-on="${!!myShare}">${checkSvg}</div>
+        <div class="item-body" data-claim="${item.id}" data-on="${!!myShare}">
+          <div class="item-name">${esc(item.name)}</div>
+          <div class="item-price money">${fmt(item.total_price, bill.currency)}${item.qty > 1 ? " · " + item.qty : ""}</div>
+          <div class="avatars">${chips}${guestBtn}</div>
+        </div>
+        ${isCreator && isOpen ? `<button class="del-item" data-edit="${item.id}">✎</button>` : ""}
+      </div>`;
+  }).join("");
+
+  // Участники и их статус подтверждения (гости не подтверждают — у них нет Telegram)
+  const partChips = bill.participants.map((p) => `
+    <span class="avatar-chip ${p.user_id === me.id ? "me" : ""}">${p.is_guest ? "👤 " : (p.confirmed ? "✓ " : "")}${esc(p.name || p.user_id)}</span>`).join("");
+  const addPartChip = isOpen
+    ? `<span class="avatar-chip" id="addPartChip" style="cursor:pointer;border:1.5px dashed color-mix(in srgb, var(--hint) 45%, transparent);background:transparent">＋ ${t("add_participant")}</span>`
+    : "";
+  const realParts = bill.participants.filter((p) => !p.is_guest);
+  const allConfirmed = realParts.length > 0 && realParts.every((p) => p.confirmed);
+
+  el.innerHTML = `
+    <button class="back-btn" id="backBtn">‹ ${t("bill_back")}</button>
+    <div style="display:flex;align-items:center;gap:8px">
+      <h1 style="flex:1;min-width:0">${esc(bill.title)}</h1>
+      ${isCreator && isOpen ? `<button class="del-item" id="renameBtn" title="${t("rename")}">✎</button>` : ""}
+    </div>
+    <div class="sub">${t("bill_hint")}</div>
+
+    <div class="card">
+      ${rows || ""}
+      ${isOpen ? `<div style="padding:10px 0 2px">
+        <button class="btn ghost small" id="addItemBtn">＋ ${t("add_item")}</button>
+      </div>` : ""}
+    </div>
+
+    <div class="card">
+      <div class="total-row"><span>${t("total")}</span><span class="money">${fmt(bill.total, bill.currency)}</span></div>
+    </div>
+
+    ${isOpen ? `
+    <div class="card">
+      <div style="font-size:12.5px;color:var(--hint);line-height:1.45;margin-bottom:9px">🔒 ${t("confirm_hint")}</div>
+      <div class="avatars" style="margin-bottom:10px">${partChips}${addPartChip}</div>
+      ${allConfirmed ? `<div style="font-size:13px;color:var(--green);font-weight:600;margin-bottom:8px">${t("all_confirmed")}</div>` : ""}
+      <button class="btn ${myConfirmed ? "ghost" : ""} small" id="confirmBtn" style="width:100%">
+        ${myConfirmed ? "✓ " + t("confirmed_you") + " · " + t("change_choice") : "✅ " + t("confirm_choice")}
+      </button>
+    </div>` : ""}
+
+    <button class="btn ghost" id="inviteBtn">👥 ${t("invite")}</button>
+    <button class="btn" id="splitBtn">💸 ${t("calc")}</button>
+    <div id="splitResult"></div>
+    ${isOpen ? `<button class="btn ghost" id="qrShareBtn">💳 ${t("qr_pay_share")}</button>` : ""}
+    ${isCreator && isOpen ? `<button class="btn danger" id="closeBillBtn">${t("close_bill")}</button>` : ""}
+  `;
+
+  el.querySelector("#backBtn").addEventListener("click", () => showTab(currentTab));
+
+  // Мутирующие эндпоинты сами возвращают обновлённый счёт — используем
+  // их ответ напрямую, без лишнего повторного GET (вдвое меньше запросов).
+  const refresh = async (updated) => {
+    const fresh = updated || await api(`/api/bills/${bill.id}`);
+    cacheWrite("bill_" + bill.id, fresh);
+    renderBillView(el, fresh);
+  };
+
+  // Отметить/снять позицию (галочка переключается мгновенно, до ответа сервера)
+  el.querySelectorAll("[data-claim],[data-check]").forEach((node) =>
+    node.addEventListener("click", async () => {
+      if (!isOpen) return;
+      haptic();
+      const itemId = node.dataset.claim || node.dataset.check;
+      const isOn = node.dataset.on === "true";
+      const box = el.querySelector(`[data-check="${itemId}"]`);
+      if (box) box.classList.toggle("on", !isOn);
+      try {
+        let updated;
+        if (isOn) {
+          updated = await api(`/api/bills/${bill.id}/claims/${itemId}`, { method: "DELETE" });
+        } else {
+          const form = new FormData();
+          form.append("item_id", itemId);
+          form.append("weight", "1");
+          updated = await api(`/api/bills/${bill.id}/claims`, { method: "POST", body: form });
+        }
+        await refresh(updated);
+      } catch (e) {
+        if (box) box.classList.toggle("on", isOn);
+        toast(t("error") + ": " + e.message);
+      }
+    }));
+
+  // Общая шторка позиции: добавление и редактирование
+  function itemSheet(item) {
+    const isEdit = !!item;
+    openSheet(`
+      <div class="sheet-title">${isEdit ? t("edit_item") : t("add_item")}</div>
+      <div class="field"><label>${t("item_name")}</label><input id="itName" maxlength="80" value="${isEdit ? esc(item.name) : ""}"></div>
+      <div class="field-inline">
+        <div class="field"><label>${t("item_price")}</label><input id="itPrice" type="number" inputmode="decimal" min="0" value="${isEdit ? item.total_price : ""}"></div>
+        <div class="field" style="max-width:110px"><label>${t("item_qty")}</label><input id="itQty" type="number" inputmode="numeric" min="1" value="${isEdit ? item.qty : 1}"></div>
+      </div>
+      <button class="btn" id="itSaveBtn">${isEdit ? t("save") : t("add")}</button>
+      ${isEdit ? `<button class="btn danger" id="itDelBtn">🗑 ${t("delete_item")}</button>` : ""}
+    `);
+    document.getElementById("itSaveBtn").addEventListener("click", async () => {
+      const name = document.getElementById("itName").value.trim();
+      const price = parseFloat(document.getElementById("itPrice").value) || 0;
+      const qty = parseFloat(document.getElementById("itQty").value) || 1;
+      if (!name || price <= 0) return;
+      const body = { name, qty, unit_price: price / qty, total_price: price };
+      try {
+        let updated;
+        if (isEdit) {
+          updated = await apiJson(`/api/bills/${bill.id}/items/${item.id}`, "PATCH", body);
+        } else {
+          updated = await apiJson(`/api/bills/${bill.id}/items`, "POST", body);
+        }
+        closeSheet();
+        toast(isEdit ? t("saved") : t("added"));
+        haptic("medium");
+        await refresh(updated);
+      } catch (e) { toast(t("error") + ": " + e.message); }
+    });
+    if (isEdit) document.getElementById("itDelBtn").addEventListener("click", async () => {
+      haptic("medium");
+      try {
+        const updated = await api(`/api/bills/${bill.id}/items/${item.id}`, { method: "DELETE" });
+        closeSheet();
+        toast(t("removed"));
+        await refresh(updated);
+      } catch (e) { toast(t("error") + ": " + e.message); }
+    });
+    if (!isEdit) setTimeout(() => document.getElementById("itName").focus(), 420);
+  }
+
+  const addBtn = el.querySelector("#addItemBtn");
+  if (addBtn) addBtn.addEventListener("click", () => { haptic(); itemSheet(null); });
+
+  // Редактировать позицию (только создатель)
+  el.querySelectorAll("[data-edit]").forEach((btn) =>
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      haptic();
+      const item = bill.items.find((i) => i.id === Number(btn.dataset.edit));
+      if (item) itemSheet(item);
+    }));
+
+  // Переименовать счёт
+  const renameBtn = el.querySelector("#renameBtn");
+  if (renameBtn) renameBtn.addEventListener("click", () => {
+    haptic();
+    openSheet(`
+      <div class="sheet-title">${t("rename")}</div>
+      <div class="field"><label>${t("split_name")}</label><input id="renName" maxlength="60" value="${esc(bill.title)}"></div>
+      <button class="btn" id="renSaveBtn">${t("save")}</button>
+    `);
+    document.getElementById("renSaveBtn").addEventListener("click", async () => {
+      const title = document.getElementById("renName").value.trim();
+      if (!title) return;
+      try {
+        const updated = await apiJson(`/api/bills/${bill.id}`, "PATCH", { title });
+        closeSheet();
+        toast(t("saved"));
+        await refresh(updated);
+      } catch (e) { toast(t("error") + ": " + e.message); }
+    });
+  });
+
+  // Подтверждение выбора (антифрод)
+  const confirmBtn = el.querySelector("#confirmBtn");
+  if (confirmBtn) confirmBtn.addEventListener("click", async () => {
+    haptic("medium");
+    try {
+      const updated = await api(`/api/bills/${bill.id}/confirm`, { method: myConfirmed ? "DELETE" : "POST" });
+      await refresh(updated);
+    } catch (e) { toast(t("error") + ": " + e.message); }
+  });
+
+  // Добавить участника: из друзей или гостя без Telegram
+  const addPart = el.querySelector("#addPartChip");
+  if (addPart) addPart.addEventListener("click", async () => {
+    haptic();
+    let friends = [];
+    try { friends = await api("/api/friends"); } catch (e) {}
+    const inBill = new Set(bill.participants.map((p) => p.user_id));
+    const candidates = friends.filter((f) => !inBill.has(f.user_id));
+    const friendRows = candidates.map((f) => `
+      <div class="friend-row pressable" data-add-friend="${f.user_id}" style="cursor:pointer">
+        <div class="friend-ava">${esc((f.name || "?").charAt(0).toUpperCase())}</div>
+        <div class="friend-name">${esc(f.name)}</div>
+        <span style="color:var(--accent);font-weight:700;font-size:18px">＋</span>
+      </div>`).join("");
+    openSheet(`
+      <div class="sheet-title">${t("add_participant")}</div>
+      <div class="section-title" style="margin-top:0">${t("from_friends")}</div>
+      ${friendRows || `<div class="empty" style="padding:10px"><div class="t">${friends.length ? t("all_in_bill") : t("no_friends")}</div></div>`}
+      <div class="section-title">${t("or_guest")}</div>
+      <div class="field"><label>${t("guest_name")}</label><input id="guestName" maxlength="40"></div>
+      <button class="btn ghost" id="guestAddBtn">👤 ${t("add_guest")}</button>
+    `);
+    document.querySelectorAll("[data-add-friend]").forEach((row) =>
+      row.addEventListener("click", async () => {
+        haptic("medium");
+        try {
+          const updated = await apiJson(`/api/bills/${bill.id}/participants`, "POST", { user_id: Number(row.dataset.addFriend) });
+          closeSheet();
+          toast(t("friend_added"));
+          await refresh(updated);
+        } catch (e) { toast(t("error") + ": " + e.message); }
+      }));
+    document.getElementById("guestAddBtn").addEventListener("click", async () => {
+      const name = document.getElementById("guestName").value.trim();
+      if (!name) return;
+      haptic("medium");
+      try {
+        const updated = await apiJson(`/api/bills/${bill.id}/guests`, "POST", { name });
+        closeSheet();
+        toast(t("added"));
+        await refresh(updated);
+      } catch (e) { toast(t("error") + ": " + e.message); }
+    });
+  });
+
+  // Отметить позицию за гостя (у гостя нет Telegram — отмечает компания)
+  el.querySelectorAll(".guest-assign").forEach((chip) =>
+    chip.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      haptic();
+      const item = bill.items.find((i) => i.id === Number(chip.dataset.gitem));
+      if (!item) return;
+      const rows3 = guests.map((g) => {
+        const has = item.shares.some((s) => s.user_id === g.user_id);
+        return `
+        <div class="friend-row pressable" data-toggle-guest="${g.user_id}" style="cursor:pointer">
+          <div class="friend-ava">👤</div>
+          <div class="friend-name">${esc(g.name)}</div>
+          <div class="checkbox ${has ? "on" : ""}">${checkSvg}</div>
+        </div>`;
+      }).join("");
+      openSheet(`
+        <div class="sheet-title">${t("pick_who")}</div>
+        <div style="font-size:13px;color:var(--hint);margin:-6px 0 10px">${esc(item.name)} · <span class="money">${fmt(item.total_price, bill.currency)}</span></div>
+        ${rows3}
+      `);
+      document.querySelectorAll("[data-toggle-guest]").forEach((row) =>
+        row.addEventListener("click", async () => {
+          haptic("medium");
+          const gid = Number(row.dataset.toggleGuest);
+          const has = item.shares.some((s) => s.user_id === gid);
+          try {
+            let updated;
+            if (has) {
+              updated = await api(`/api/bills/${bill.id}/claims/${item.id}?for_user_id=${gid}`, { method: "DELETE" });
+            } else {
+              const form = new FormData();
+              form.append("item_id", item.id);
+              form.append("weight", "1");
+              form.append("for_user_id", gid);
+              updated = await api(`/api/bills/${bill.id}/claims`, { method: "POST", body: form });
+            }
+            closeSheet();
+            await refresh(updated);
+          } catch (e) { toast(t("error") + ": " + e.message); }
+        }));
+    }));
+
+  // Пригласить
+  el.querySelector("#inviteBtn").addEventListener("click", () => {
+    haptic();
+    const link = `https://t.me/${BOT_USERNAME}?start=${bill.id}`;
+    const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(t("invite_text"))}`;
+    try { tg.openTelegramLink(shareUrl); }
+    catch (e) { navigator.clipboard.writeText(link); toast("🔗 " + link); }
+  });
+
+  // Расчёт
+  el.querySelector("#splitBtn").addEventListener("click", async () => {
+    haptic("medium");
+    const box = el.querySelector("#splitResult");
+    box.innerHTML = `<div class="skel" style="height:90px;margin-top:10px"></div>`;
+    try {
+      const split = await api(`/api/bills/${bill.id}/split`);
+      const rows2 = split.per_user.map((u) => `
+        <div class="split-row"><span>${esc(u.name)}</span><b class="money">${fmt(u.amount, split.currency)}</b></div>`).join("");
+      const note = split.fully_claimed ? "" :
+        `<div class="warn">ℹ️ ${t("calc_note")} (${fmt(split.unclaimed_amount, split.currency)})</div>`;
+      const okLine = split.all_confirmed ?
+        `<div style="font-size:13px;color:var(--green);font-weight:600;margin-top:8px">${t("all_confirmed")}</div>` : "";
+      box.innerHTML = `<div class="card" style="margin-top:10px">${rows2}${note}${okLine}</div>`;
+    } catch (e) { box.innerHTML = ""; toast(t("error") + ": " + e.message); }
+  });
+
+  // Оплатить мою долю по QR: берём мою сумму из расчёта счёта
+  const qrShareBtn = el.querySelector("#qrShareBtn");
+  if (qrShareBtn) qrShareBtn.addEventListener("click", async () => {
+    haptic();
+    try {
+      const split = await api(`/api/bills/${bill.id}/split`);
+      const mine = split.per_user.find((u) => u.user_id === me.id);
+      const amount = mine ? Number(mine.amount) : 0;
+      if (!amount) { toast(t("qr_no_share")); return; }
+      openQrPay({ amount, billId: bill.id });
+    } catch (e) { toast(t("error") + ": " + e.message); }
+  });
+
+  // Закрыть счёт
+  const closeBtn = el.querySelector("#closeBillBtn");
+  if (closeBtn) closeBtn.addEventListener("click", async () => {
+    haptic("medium");
+    try {
+      await apiJson(`/api/bills/${bill.id}/close`, "POST", {});
+      toast(t("closed_ok"));
+      showTab("splits");
+    } catch (e) { toast(t("error") + ": " + e.message); }
+  });
+}
+
+/* ============================================================
+   Bottom sheet: открытие/закрытие + свайп вниз
+   ============================================================ */
+const sheet = document.getElementById("sheet");
+const backdrop = document.getElementById("sheet-backdrop");
+
+function openSheet(html) {
+  sheet.innerHTML = `<div class="sheet-grip"></div>` + html;
+  requestAnimationFrame(() => {
+    sheet.classList.add("open");
+    backdrop.classList.add("open");
+  });
+}
+function closeSheet() {
+  sheet.classList.remove("open", "dragging");
+  sheet.style.transform = "";
+  backdrop.classList.remove("open");
+}
+backdrop.addEventListener("click", closeSheet);
+
+// Драг-жест: скорость > 0.11 — закрываем независимо от дистанции;
+// вверх — с затуханием (damping), а не жёсткий стоп.
+let dragStartY = 0, dragDelta = 0, dragT0 = 0, dragging = false;
+sheet.addEventListener("pointerdown", (e) => {
+  if (["INPUT", "BUTTON", "TEXTAREA"].includes(e.target.tagName)) return;
+  if (sheet.scrollTop > 2) return;
+  dragging = true; dragStartY = e.clientY; dragDelta = 0; dragT0 = Date.now();
+  sheet.classList.add("dragging");
+  sheet.setPointerCapture(e.pointerId);
+});
+sheet.addEventListener("pointermove", (e) => {
+  if (!dragging) return;
+  dragDelta = e.clientY - dragStartY;
+  const y = dragDelta > 0 ? dragDelta : dragDelta * 0.15; // затухание вверх
+  sheet.style.transform = `translateY(${y}px)`;
+});
+const endDrag = () => {
+  if (!dragging) return;
+  dragging = false;
+  sheet.classList.remove("dragging");
+  const velocity = Math.abs(dragDelta) / Math.max(1, Date.now() - dragT0);
+  if (dragDelta > 120 || (dragDelta > 20 && velocity > 0.11)) closeSheet();
+  else sheet.style.transform = "";
+};
+sheet.addEventListener("pointerup", endDrag);
+sheet.addEventListener("pointercancel", endDrag);
+
+/* ============================================================
+   Онбординг: язык → номер телефона → 3 слайда о сервисе
+   ============================================================ */
+const ONB_KEY = "tolash_onboarded_v1";
+
+function startApp() {
+  // Сначала запускаем единый запрос /api/me/home, чтобы вкладки
+  // переиспользовали его, а не слали свои отдельные запросы.
+  prefetchAll();
+  if (currentBillId) {
+    showTab("splits");
+    openBill(currentBillId);
+  } else {
+    showTab("home");
+  }
+}
+
+function finishOnboarding() {
+  localStorage.setItem(ONB_KEY, "1");
+  localStorage.setItem("tolash_lang", LANG);
+  const ob = document.getElementById("onboarding");
+  if (ob) {
+    ob.style.transition = "opacity 240ms ease";
+    ob.style.opacity = "0";
+    setTimeout(() => ob.remove(), 250);
+  }
+  try { apiJson("/api/me/lang", "POST", { lang: LANG }); } catch (e) {}
+  startApp();
+}
+
+const SLIDES = [
+  { emoji: "🧾", tk: "sl1_t", dk: "sl1_d" },
+  { emoji: "🤝", tk: "sl2_t", dk: "sl2_d" },
+  { emoji: "📊", tk: "sl3_t", dk: "sl3_d" },
+];
+
+function renderOnboarding(step) {
+  let ob = document.getElementById("onboarding");
+  if (!ob) {
+    ob = document.createElement("div");
+    ob.id = "onboarding";
+    document.body.appendChild(ob);
+  }
+
+  // Шаг 0 — приветствие + выбор языка
+  if (step === 0) {
+    ob.innerHTML = `
+      <div class="onb-body">
+        <div class="onb-emoji">🧾</div>
+        <div class="onb-title">${t("onb1_title")}</div>
+        <div class="onb-desc">${t("onb1_sub")}</div>
+        <div class="section-title" style="text-align:center;margin-top:0">${t("choose_lang")}</div>
+        <div class="onb-langs">
+          <div class="onb-lang ${LANG === "ru" ? "on" : ""}" data-lang="ru">🇷🇺 Русский</div>
+          <div class="onb-lang ${LANG === "uz" ? "on" : ""}" data-lang="uz">🇺🇿 O'zbekcha</div>
+          <div class="onb-lang ${LANG === "en" ? "on" : ""}" data-lang="en">🇬🇧 English</div>
+        </div>
+        <button class="btn" id="onbNext0">${t("continue_btn")}</button>
+      </div>`;
+    ob.querySelectorAll(".onb-lang").forEach((p) =>
+      p.addEventListener("click", () => {
+        haptic();
+        LANG = p.dataset.lang;
+        localStorage.setItem("tolash_lang", LANG);
+        applyTabLabels();
+        renderOnboarding(0);
+      }));
+    ob.querySelector("#onbNext0").addEventListener("click", () => { haptic(); renderOnboarding(1); });
+    return;
+  }
+
+  // Шаг 1 — номер телефона (регистрация)
+  if (step === 1) {
+    ob.innerHTML = `
+      <div class="onb-body">
+        <div class="onb-emoji">📱</div>
+        <div class="onb-title">${t("onb_phone_t")}</div>
+        <div class="onb-desc">${t("onb_phone_d")}</div>
+        <button class="btn" id="onbPhoneBtn">${t("onb_phone_btn")}</button>
+        <button class="onb-later" id="onbLater">${t("later")}</button>
+      </div>`;
+    // Если номер уже есть в базе (регистрировался через бота) — шаг пропускается
+    api("/api/me").then((p) => {
+      if (p && p.phone) renderOnboarding(2);
+    }).catch(() => {});
+    ob.querySelector("#onbPhoneBtn").addEventListener("click", () => {
+      haptic("medium");
+      if (tg.requestContact) {
+        tg.requestContact((shared) => {
+          if (shared) {
+            toast(t("phone_done"));
+            renderOnboarding(2);
+          }
+        });
+      } else {
+        // Старый клиент Telegram без requestContact — номер попросит бот
+        renderOnboarding(2);
+      }
+    });
+    ob.querySelector("#onbLater").addEventListener("click", () => { haptic(); renderOnboarding(2); });
+    return;
+  }
+
+  // Шаги 2–4 — слайды о сервисе (можно пропустить)
+  const i = step - 2;
+  if (i >= SLIDES.length) { finishOnboarding(); return; }
+  const s = SLIDES[i];
+  const dots = SLIDES.map((_, n) => `<div class="onb-dot ${n === i ? "on" : ""}"></div>`).join("");
+  ob.innerHTML = `
+    <button class="onb-skip" id="onbSkip">${t("skip")}</button>
+    <div class="onb-body">
+      <div class="onb-emoji">${s.emoji}</div>
+      <div class="onb-title">${t(s.tk)}</div>
+      <div class="onb-desc">${t(s.dk)}</div>
+      <div class="onb-dots">${dots}</div>
+      <button class="btn" id="onbNext">${i === SLIDES.length - 1 ? t("lets_go") : t("next")}</button>
+    </div>`;
+  ob.querySelector("#onbSkip").addEventListener("click", () => { haptic(); finishOnboarding(); });
+  ob.querySelector("#onbNext").addEventListener("click", () => { haptic(); renderOnboarding(step + 1); });
+}
+
+/* ============================================================
+   Точка входа
+   ============================================================ */
+(function init() {
+  applyTabLabels();
+  // Проверка конфигурации: если заглушки не заменены — объясняем разработчику,
+  // что именно вписать (вместо бесконечных сетевых ошибок).
+  if (API_BASE.includes("example.com") || BOT_USERNAME === "YOUR_BOT_USERNAME") {
+    document.getElementById("pages").innerHTML = `
+      <div class="card" style="margin-top:24px;border:2px solid var(--red)">
+        <div style="font-weight:800;font-size:16px;margin-bottom:8px">⚠️ Приложение не настроено</div>
+        <div style="font-size:13.5px;line-height:1.6;color:var(--hint)">
+          В файле <b>frontend/config.js</b> замените:<br><br>
+          1. <b>API_BASE</b> → адрес backend с Render,<br>
+          например <i>https://tolash-xxxx.onrender.com</i><br><br>
+          2. <b>BOT_USERNAME</b> → username вашего бота из BotFather
+          (без @), например <i>tolash_uz_bot</i><br><br>
+          Сейчас: <code>${esc(API_BASE)}</code> / <code>${esc(BOT_USERNAME)}</code><br><br>
+          Подробнее — README, шаг 5.
+        </div>
+      </div>`;
+    document.getElementById("tabbar").style.display = "none";
+    return;
+  }
+  if (!initData) {
+    document.getElementById("pages").innerHTML =
+      `<div class="empty" style="padding-top:30vh"><div class="ico">🧾</div><div class="t">${t("open_via_tg")}</div></div>`;
+    document.getElementById("tabbar").style.display = "none";
+    return;
+  }
+
+  // Реферальная ссылка: t.me/<бот>?startapp=ref_<id> — это не счёт
+  if (currentBillId && String(currentBillId).startsWith("ref_")) {
+    const refId = Number(String(currentBillId).slice(4));
+    currentBillId = null;
+    if (refId) {
+      apiJson("/api/friends/referral", "POST", { ref_id: refId })
+        .then((r) => { if (r && r.ok && r.friend) toast("🤝 " + r.friend); })
+        .catch(() => {});
+    }
+  }
+
+  // Первый запуск — онбординг: язык → телефон → слайды
+  if (!localStorage.getItem(ONB_KEY)) {
+    renderOnboarding(0);
+    return;
+  }
+  startApp();
+})();
+</script>
+</body>
+</html>
