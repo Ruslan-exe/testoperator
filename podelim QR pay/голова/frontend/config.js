@@ -6,6 +6,6 @@
   BOT_USERNAME — username ОСНОВНОГО бота (без @). Для теста — тестовый бот.
 */
 window.PODELIM_CONFIG = {
-  API_BASE: "https://YOUR-BACKEND-DOMAIN.example.com",
-  BOT_USERNAME: "YOUR_BOT_USERNAME",
+  API_BASE: "https://testoperator.onrender.com",
+  BOT_USERNAME: "testqroplata_bot",
 };
