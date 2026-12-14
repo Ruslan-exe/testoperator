@@ -560,6 +560,21 @@ const I18N = {
     qr_settled: "🎉 Долг закрыт", qr_to_return: "Вернуть сейчас", qr_days: "дней просрочки",
     qr_min: "Минимум 1 000 сум", qr_need_qr: "Сначала добавьте QR", qr_open_exists: "Сначала закройте прошлую оплату по QR",
     qr_pay_share: "Оплатить мою долю по QR", qr_no_share: "Сначала отметьте свои позиции",
+    grp_title: "Группы", grp_new: "Создать группу", grp_total: "Общий лимит", grp_free: "Свободно", grp_used: "занято",
+    grp_set_limit: "Поставьте свой лимит в группе", grp_new_hint: "Каждый участник сам решает, сколько готов взять на себя. Общий лимит группы — сумма этих лимитов.",
+    grp_name: "Название группы", grp_my_limit: "Мой лимит, сум", grp_create: "Создать", grp_pay: "Оплатить по QR от группы",
+    grp_members: "Участники и их лимиты", grp_save: "Сохранить", grp_saved: "Лимит сохранён",
+    grp_limit_hint: "Это максимум, который на вас могут записать в этой группе. Ниже уже занятого поставить нельзя.",
+    grp_invite: "Пригласить по ссылке", grp_invite_text: "Вступай в группу «{name}» в Tolash", grp_add_friends: "Добавить друзей",
+    grp_leave: "Выйти из группы", grp_left: "Вы вышли из группы", grp_leave_debts: "Сначала закройте долги этой группы",
+    grp_paying_for: "Оплата от группы", grp_over: "Больше свободного лимита группы ({free})",
+    qr_split_you: "разделил(а) с вами оплату по QR", qr_your_share: "Ваша доля", qr_confirm: "Подтвердить", qr_decline: "Отказаться",
+    qr_confirmed: "Доля подтверждена", qr_declined: "Вы отказались от доли", qr_all_on_friends: "Всю сумму взяли на себя друзья",
+    qr_shared_with: "Разделено с друзьями", qr_split_btn: "Разделить с друзьями",
+    qr_split_hint: "Впишите долю каждого друга. Друг подтвердит её у себя, и у него будет свой долг со своей комиссией. Можно раздать до {left}.",
+    qr_no_friends: "Пока нет друзей в Tolash", qr_guest_hint: "Гость без Telegram не может подтвердить долю — его часть остаётся на вас.",
+    qr_equal: "Поровну", qr_split_send: "Отправить друзьям", qr_invite_friend: "Пригласить друга",
+    qr_split_empty: "Впишите сумму хотя бы одному другу", qr_split_too_much: "Можно раздать не больше {left}", qr_split_sent: "Отправлено! Ждём подтверждения друзей",
     how_works: "Как это работает",
     hw1: "Сфотографируйте чек или выберите фото", hw2: "ИИ разберёт позиции и суммы за секунды", hw3: "Отметьте своё — и поделите счёт с друзьями",
     profile: "Профиль", phone: "Телефон", username: "Ник", lang: "Язык",
@@ -635,6 +650,21 @@ const I18N = {
     qr_settled: "🎉 Qarz yopildi", qr_to_return: "Hozir qaytarish", qr_days: "kun kechikish",
     qr_min: "Kamida 1 000 so'm", qr_need_qr: "Avval QR qo'shing", qr_open_exists: "Avval oldingi QR to'lovni yoping",
     qr_pay_share: "Ulushimni QR orqali to'lash", qr_no_share: "Avval o'z pozitsiyalaringizni belgilang",
+    grp_title: "Guruhlar", grp_new: "Guruh yaratish", grp_total: "Umumiy limit", grp_free: "Bo'sh", grp_used: "band",
+    grp_set_limit: "Guruhdagi limitingizni belgilang", grp_new_hint: "Har bir ishtirokchi o'zi qancha olishini hal qiladi. Guruhning umumiy limiti — shu limitlar yig'indisi.",
+    grp_name: "Guruh nomi", grp_my_limit: "Mening limitim, so'm", grp_create: "Yaratish", grp_pay: "Guruh nomidan QR orqali to'lash",
+    grp_members: "Ishtirokchilar va limitlari", grp_save: "Saqlash", grp_saved: "Limit saqlandi",
+    grp_limit_hint: "Bu guruhda sizga yozilishi mumkin bo'lgan maksimum. Band summadan pastga qo'yib bo'lmaydi.",
+    grp_invite: "Havola orqali taklif qilish", grp_invite_text: "Tolashdagi «{name}» guruhiga qo'shiling", grp_add_friends: "Do'stlarni qo'shish",
+    grp_leave: "Guruhdan chiqish", grp_left: "Siz guruhdan chiqdingiz", grp_leave_debts: "Avval bu guruhdagi qarzlarni yoping",
+    grp_paying_for: "Guruh nomidan to'lov", grp_over: "Guruhning bo'sh limitidan ko'p ({free})",
+    qr_split_you: "QR to'lovni siz bilan bo'lishdi", qr_your_share: "Sizning ulushingiz", qr_confirm: "Tasdiqlash", qr_decline: "Rad etish",
+    qr_confirmed: "Ulush tasdiqlandi", qr_declined: "Ulushdan voz kechdingiz", qr_all_on_friends: "Butun summani do'stlar o'z zimmasiga oldi",
+    qr_shared_with: "Do'stlar bilan bo'lingan", qr_split_btn: "Do'stlar bilan bo'lish",
+    qr_split_hint: "Har bir do'stning ulushini kiriting. Do'st uni tasdiqlaydi va o'z komissiyasi bilan qarzi paydo bo'ladi. {left} gacha bo'lish mumkin.",
+    qr_no_friends: "Tolashda hali do'stlar yo'q", qr_guest_hint: "Telegramsiz mehmon ulushni tasdiqlay olmaydi — uning qismi sizda qoladi.",
+    qr_equal: "Teng", qr_split_send: "Do'stlarga yuborish", qr_invite_friend: "Do'stni taklif qilish",
+    qr_split_empty: "Kamida bitta do'stga summa kiriting", qr_split_too_much: "{left} dan ko'p bo'lish mumkin emas", qr_split_sent: "Yuborildi! Do'stlar tasdig'ini kutamiz",
     how_works: "Bu qanday ishlaydi",
     hw1: "Chekni suratga oling yoki rasm tanlang", hw2: "AI pozitsiyalar va summalarni soniyalarda ajratadi", hw3: "O'zingiznikini belgilang — chekni do'stlar bilan bo'ling",
     profile: "Profil", phone: "Telefon", username: "Nik", lang: "Til",
@@ -710,6 +740,21 @@ const I18N = {
     qr_settled: "🎉 Debt closed", qr_to_return: "To return now", qr_days: "days overdue",
     qr_min: "Minimum 1,000 UZS", qr_need_qr: "Add a QR first", qr_open_exists: "Close your previous QR payment first",
     qr_pay_share: "Pay my share by QR", qr_no_share: "Mark your items first",
+    grp_title: "Groups", grp_new: "Create a group", grp_total: "Total limit", grp_free: "Available", grp_used: "used",
+    grp_set_limit: "Set your limit in this group", grp_new_hint: "Each member decides how much they can take on. The group's total limit is the sum of these limits.",
+    grp_name: "Group name", grp_my_limit: "My limit, UZS", grp_create: "Create", grp_pay: "Pay by QR for the group",
+    grp_members: "Members and their limits", grp_save: "Save", grp_saved: "Limit saved",
+    grp_limit_hint: "The most that can be put on you in this group. It can't go below what's already used.",
+    grp_invite: "Invite by link", grp_invite_text: "Join the group «{name}» in Tolash", grp_add_friends: "Add friends",
+    grp_leave: "Leave group", grp_left: "You left the group", grp_leave_debts: "Close this group's debts first",
+    grp_paying_for: "Paying for the group", grp_over: "More than the group's available limit ({free})",
+    qr_split_you: "split a QR payment with you", qr_your_share: "Your share", qr_confirm: "Confirm", qr_decline: "Decline",
+    qr_confirmed: "Share confirmed", qr_declined: "You declined the share", qr_all_on_friends: "Friends took the whole amount",
+    qr_shared_with: "Split with friends", qr_split_btn: "Split with friends",
+    qr_split_hint: "Enter each friend's share. They confirm it and get their own debt with their own fee. You can split up to {left}.",
+    qr_no_friends: "No friends in Tolash yet", qr_guest_hint: "A guest without Telegram can't confirm a share — their part stays on you.",
+    qr_equal: "Equally", qr_split_send: "Send to friends", qr_invite_friend: "Invite a friend",
+    qr_split_empty: "Enter an amount for at least one friend", qr_split_too_much: "You can split at most {left}", qr_split_sent: "Sent! Waiting for friends to confirm",
     how_works: "How it works",
     hw1: "Photograph the receipt or pick a photo", hw2: "AI parses items and totals in seconds", hw3: "Mark yours — and split with friends",
     profile: "Profile", phone: "Phone", username: "Username", lang: "Language",
@@ -1155,6 +1200,8 @@ function renderSplitsContent(el, bills) {
 
     el.innerHTML = `
       <h1>${t("my_splits")}</h1>
+      <div id="groupsBox"></div>
+      <div id="qrList"></div>
             <button class="btn" id="newSplitBtn">＋ ${t("new_split")}</button>
       <div style="height:14px"></div>
       <div class="stagger">
@@ -1164,6 +1211,8 @@ function renderSplitsContent(el, bills) {
   el.querySelector("#newSplitBtn").addEventListener("click", openNewSplitSheet);
   el.querySelectorAll("[data-bill]").forEach((c) =>
     c.addEventListener("click", () => openBill(c.dataset.bill)));
+  loadGroups();
+  loadQrList();
 }
 
 function openNewSplitSheet() {
@@ -1223,7 +1272,6 @@ function renderScan() {
       </div>
       <div style="font-size:24px;color:var(--hint)">›</div>
     </div>
-    <div id="qrList"></div>
 
     <div class="section-title">${t("how_works")}</div>
     <div class="card stagger">
@@ -1239,7 +1287,6 @@ function renderScan() {
   el.querySelector("#cameraInput").addEventListener("change", onPhotoSelected);
   el.querySelector("#galleryInput").addEventListener("change", onPhotoSelected);
   el.querySelector("#qrPayCard").addEventListener("click", () => { haptic(); openQrPay(); });
-  loadQrList();
 }
 
 /* ============================================================
@@ -1251,47 +1298,307 @@ let qrPollTimer = null;
 
 function qrCard(p) {
   const st = { pending: t("qr_pending"), paid: t("qr_paid"), rejected: t("qr_rejected"), settled: t("qr_settled") }[p.status] || p.status;
-  let extra = "";
-  if (p.status === "paid") {
-    extra = `
-      <div class="split-row"><span>${t("qr_to_return")}</span><b class="money" style="color:var(--red)">${fmt(p.to_return)}</b></div>
-      <div style="font-size:12px;color:var(--hint);line-height:1.45">
-        ${fmt(p.amount)} + ${t("qr_fee").toLowerCase()} ${fmt(p.fee)}${p.days ? ` + ${p.days} × ${fmt(p.daily)} (${p.days} ${t("qr_days")})` : ""}<br>
-        ${t("qr_daily").replace("{d}", fmt(p.daily))}
+  const d = p.my_debt;
+  let body = "";
+
+  // Со мной разделили счёт — нужно подтвердить долю
+  if (!p.is_payer && d && d.status === "pending") {
+    body = `
+      <div style="font-size:13.5px;line-height:1.5;margin:4px 0 8px">
+        👥 ${esc(p.payer_name)} ${t("qr_split_you")}<br>
+        ${t("qr_your_share")}: <b class="money">${fmt(d.amount)}</b> + ${t("qr_fee").toLowerCase()} ${fmt(d.fee)}
+      </div>
+      <div style="font-size:12px;color:var(--hint);margin-bottom:10px">${t("qr_daily").replace("{d}", fmt(d.daily))}</div>
+      <div style="display:flex;gap:8px">
+        <button class="btn small" style="flex:1" data-qr-answer="confirm" data-debt="${d.debt_id}">✅ ${t("qr_confirm")}</button>
+        <button class="btn ghost small" style="flex:1" data-qr-answer="decline" data-debt="${d.debt_id}">${t("qr_decline")}</button>
       </div>`;
-  } else if (p.status === "settled") {
-    extra = `<div style="font-size:12.5px;color:var(--hint)">${t("qr_return")}: ${fmt(p.to_return)}</div>`;
+  } else if (d && d.status === "active") {
+    body = `
+      <div class="split-row"><span>${t("qr_to_return")}</span><b class="money" style="color:var(--red)">${fmt(d.to_return)}</b></div>
+      <div style="font-size:12px;color:var(--hint);line-height:1.45">
+        ${fmt(d.amount)} + ${t("qr_fee").toLowerCase()} ${fmt(d.fee)}${d.days ? ` + ${d.days} × ${fmt(d.daily)} (${d.days} ${t("qr_days")})` : ""}<br>
+        ${t("qr_daily").replace("{d}", fmt(d.daily))}
+      </div>`;
+  } else if (d && d.status === "settled") {
+    body = `<div style="font-size:12.5px;color:var(--hint)">${d.to_return ? t("qr_return") + ": " + fmt(d.to_return) : t("qr_all_on_friends")}</div>`;
+  } else if (d && d.status === "waiting") {
+    body = `<div style="font-size:12.5px;color:var(--hint)">${t("qr_return")}: ${fmt(d.to_return)}</div>`;
   }
+
+  // Плательщик: кому раздал доли
+  const shares = (p.shares || []).map((s) => {
+    const label = { pending: "⏳", active: "✅", settled: "🎉", declined: "❌" }[s.status] || "";
+    const cancel = s.status === "pending" ? `<button class="del-item" data-qr-cancel="${s.debt_id}" style="margin-left:6px">✕</button>` : "";
+    return `<div class="split-row"><span>${label} ${esc(s.name)}</span><span style="display:flex;align-items:center"><b class="money">${fmt(s.amount)}</b>${cancel}</span></div>`;
+  }).join("");
+  const canSplit = p.is_payer && p.status === "paid" && d && d.status === "active";
+
   return `
     <div class="card">
       <div style="display:flex;justify-content:space-between;gap:8px;align-items:center">
-        <b class="money">${fmt(p.amount)}</b>
+        <b class="money">💳 ${fmt(p.amount)}</b>
         <span style="font-size:13px;font-weight:600">${st}</span>
       </div>
-      <div style="font-size:12px;color:var(--hint);margin:2px 0 4px">${fmtDate(p.created_at)}</div>
-      ${extra}
+      <div style="font-size:12px;color:var(--hint);margin:2px 0 4px">${fmtDate(p.created_at)}${p.is_payer ? "" : " · " + esc(p.payer_name)}</div>
+      ${body}
+      ${shares ? `<div style="font-size:12.5px;color:var(--hint);font-weight:600;margin-top:10px">${t("qr_shared_with")}</div>${shares}` : ""}
+      ${canSplit ? `<button class="btn ghost small" style="width:100%;margin-top:10px" data-qr-split="${p.id}">👥 ${t("qr_split_btn")}</button>` : ""}
     </div>`;
 }
 
+let qrListCache = [];
 async function loadQrList() {
   clearTimeout(qrPollTimer);
   const box = document.getElementById("qrList");
   if (!box) return;
   try {
     const list = await api("/api/qr");
-    if (!document.getElementById("qrList")) return;
-    box.innerHTML = list.length ? `<div class="section-title">${t("qr_my")}</div>` + list.map(qrCard).join("") : "";
-    // Пока есть заявка «ждёт оплаты» и человек на этом экране — тихо обновляем статус
-    if (list.some((p) => p.status === "pending")) {
+    qrListCache = list;
+    const b = document.getElementById("qrList");
+    if (!b) return;
+    b.innerHTML = list.length ? `<div class="section-title">${t("qr_my")}</div>` + list.map(qrCard).join("") : "";
+    bindQrList(b);
+    // Пока что-то ждёт ответа (оператора или друга) — тихо обновляем статус
+    const waiting = list.some((p) => p.status === "pending" || (p.shares || []).some((s) => s.status === "pending"));
+    if (waiting) {
       qrPollTimer = setTimeout(() => {
-        if (currentTab === "scan" && document.getElementById("page-scan").classList.contains("active")) loadQrList();
+        if (currentTab === "splits" && document.getElementById("page-splits").classList.contains("active")) loadQrList();
       }, 8000);
     }
   } catch (e) { /* список не критичен — молча пропускаем */ }
 }
 
+function bindQrList(box) {
+  box.querySelectorAll("[data-qr-answer]").forEach((b) => b.addEventListener("click", async () => {
+    haptic("medium");
+    b.disabled = true;
+    try {
+      await api(`/api/qr/shares/${b.dataset.debt}/${b.dataset.qrAnswer}`, { method: "POST" });
+      toast(b.dataset.qrAnswer === "confirm" ? t("qr_confirmed") : t("qr_declined"));
+    } catch (e) {
+      toast(String(e.message || "").startsWith("409") ? t("qr_open_exists") : t("error") + ": " + e.message);
+    }
+    loadQrList();
+  }));
+  box.querySelectorAll("[data-qr-cancel]").forEach((b) => b.addEventListener("click", async () => {
+    haptic();
+    try { await api(`/api/qr/shares/${b.dataset.qrCancel}`, { method: "DELETE" }); }
+    catch (e) { toast(t("error") + ": " + e.message); }
+    loadQrList();
+  }));
+  box.querySelectorAll("[data-qr-split]").forEach((b) => b.addEventListener("click", () => {
+    haptic();
+    const p = qrListCache.find((x) => String(x.id) === b.dataset.qrSplit);
+    if (p) openQrSplitSheet(p);
+  }));
+}
+
+// Шторка «Разделить с друзьями»: у каждого друга поле суммы
+async function openQrSplitSheet(p) {
+  const pendingSum = (p.shares || []).filter((s) => s.status === "pending").reduce((a, s) => a + s.amount, 0);
+  const left = p.my_debt.amount - pendingSum;   // сколько ещё можно раздать
+  const busy = new Set((p.shares || []).filter((s) => s.status === "pending" || s.status === "active").map((s) => s.user_id));
+  openSheet(`<h2 style="margin:4px 0 6px">👥 ${t("qr_split_btn")}</h2>
+    <div class="sub" style="margin-bottom:10px">${t("qr_split_hint").replace("{left}", fmt(left))}</div>
+    <div id="qrFriends">${skeletons(2, 54)}</div>`);
+  let friends = [];
+  if (p.group_id) {
+    // Оплата группы: делим между участниками группы, у каждого виден свободный лимит
+    try {
+      const g = await api(`/api/groups/${p.group_id}`);
+      friends = g.members.filter((m) => !m.is_me).map((m) => ({ user_id: m.user_id, name: m.name, free: m.free }));
+    } catch (e) {}
+  } else {
+    try { friends = await api("/api/friends"); } catch (e) {}
+  }
+  friends = friends.filter((f) => !busy.has(f.user_id));
+  const box = document.getElementById("qrFriends");
+  if (!box) return;
+  const rows = friends.map((f) => `
+    <div class="field-inline" style="align-items:center;margin-bottom:8px">
+      <div style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><b>${esc(f.name)}</b>${f.free !== undefined ? `<div style="font-size:11.5px;color:var(--hint)">${t("grp_free")}: ${fmt(f.free)}</div>` : ""}</div>
+      <div class="field" style="max-width:150px;margin:0"><input type="number" inputmode="numeric" min="0" placeholder="0" data-friend="${f.user_id}"></div>
+    </div>`).join("");
+  box.innerHTML = `
+    ${rows || `<div class="empty" style="padding:10px 0"><div class="t">${t("qr_no_friends")}</div></div>`}
+    <div style="font-size:12px;color:var(--hint);line-height:1.45;margin:6px 0 12px">💡 ${t("qr_guest_hint")}</div>
+    ${rows ? `<button class="btn ghost small" id="qrEqual" style="width:100%;margin-bottom:8px">⚖️ ${t("qr_equal")}</button>
+    <button class="btn" id="qrSplitSend">${t("qr_split_send")}</button>` : ""}
+    ${p.group_id ? "" : `<button class="btn ghost" id="qrInvite">➕ ${t("qr_invite_friend")}</button>`}`;
+  const inv = box.querySelector("#qrInvite");
+  if (inv) inv.addEventListener("click", () => { closeSheet(); shareReferral(); });
+  const inputs = [...box.querySelectorAll("[data-friend]")];
+  const eq = box.querySelector("#qrEqual");
+  if (eq) eq.addEventListener("click", () => {
+    // Поровну между мной и всеми, у кого поле не пустое (или всеми друзьями, если пусто)
+    let chosen = inputs.filter((i) => Number(i.value) > 0);
+    if (!chosen.length) chosen = inputs;
+    const each = Math.floor(p.my_debt.amount / (chosen.length + 1));
+    chosen.forEach((i) => { i.value = each; });
+  });
+  const send = box.querySelector("#qrSplitSend");
+  if (send) send.addEventListener("click", async () => {
+    const parts = inputs.map((i) => ({ user_id: Number(i.dataset.friend), amount: Math.round(Number(i.value) || 0) }))
+      .filter((x) => x.amount > 0);
+    const sum = parts.reduce((a, x) => a + x.amount, 0);
+    if (!parts.length) { toast(t("qr_split_empty")); return; }
+    if (parts.some((x) => x.amount < 1000)) { toast(t("qr_min")); return; }
+    if (sum > left) { toast(t("qr_split_too_much").replace("{left}", fmt(left))); return; }
+    send.disabled = true;
+    haptic("medium");
+    let ok = 0;
+    for (const x of parts) {
+      try { await apiJson(`/api/qr/${p.id}/shares`, "POST", x); ok++; }
+      catch (e) { toast(t("error") + ": " + e.message); }
+    }
+    closeSheet();
+    if (ok) toast(t("qr_split_sent"));
+    loadQrList();
+  });
+}
+
+/* ============================================================
+   Группы с общим лимитом (раздел «Траты»)
+   ============================================================ */
+let groupsCache = [];
+
+async function loadGroups() {
+  const box = document.getElementById("groupsBox");
+  if (!box) return;
+  try {
+    groupsCache = await api("/api/groups");
+  } catch (e) { return; }
+  const b = document.getElementById("groupsBox");
+  if (!b) return;
+  const cards = groupsCache.map((g) => `
+    <div class="card pressable" data-group="${g.id}" style="cursor:pointer">
+      <div style="display:flex;justify-content:space-between;gap:8px;align-items:center">
+        <b>👥 ${esc(g.name)}</b>
+        <span style="font-size:12.5px;color:var(--hint)">${g.members.length} ${t("participants_n")}</span>
+      </div>
+      <div class="split-row"><span>${t("grp_total")}</span><b class="money">${fmt(g.total_limit)}</b></div>
+      <div class="split-row"><span>${t("grp_free")}</span><b class="money" style="color:var(--green)">${fmt(g.free)}</b></div>
+      ${g.my_limit ? "" : `<div class="warn" style="margin-top:6px">⚠️ ${t("grp_set_limit")}</div>`}
+    </div>`).join("");
+  b.innerHTML = `
+    <div class="section-title">${t("grp_title")}</div>
+    ${cards}
+    <button class="btn ghost small" id="newGroupBtn" style="width:100%;margin-bottom:6px">＋ ${t("grp_new")}</button>`;
+  b.querySelector("#newGroupBtn").addEventListener("click", () => { haptic(); openNewGroupSheet(); });
+  b.querySelectorAll("[data-group]").forEach((c) => c.addEventListener("click", () => {
+    haptic();
+    const g = groupsCache.find((x) => String(x.id) === c.dataset.group);
+    if (g) openGroupSheet(g);
+  }));
+}
+
+function openNewGroupSheet() {
+  openSheet(`<h2 style="margin:4px 0 6px">👥 ${t("grp_new")}</h2>
+    <div class="sub" style="margin-bottom:10px">${t("grp_new_hint")}</div>
+    <div class="field"><label>${t("grp_name")}</label><input id="grpName" maxlength="60"></div>
+    <div class="field"><label>${t("grp_my_limit")}</label><input id="grpLimit" type="number" inputmode="numeric" min="0" placeholder="0"></div>
+    <button class="btn" id="grpCreate">${t("grp_create")}</button>`);
+  sheet.querySelector("#grpCreate").addEventListener("click", async (ev) => {
+    const name = sheet.querySelector("#grpName").value.trim();
+    const limit = Math.round(Number(sheet.querySelector("#grpLimit").value) || 0);
+    if (!name) { toast(t("grp_name")); return; }
+    ev.currentTarget.disabled = true;
+    try {
+      const g = await apiJson("/api/groups", "POST", { name, limit });
+      closeSheet();
+      await loadGroups();
+      openGroupSheet(g);
+    } catch (e) { ev.currentTarget.disabled = false; toast(t("error") + ": " + e.message); }
+  });
+}
+
+function groupInviteLink(g) {
+  return `https://t.me/${BOT_USERNAME}?start=${g.invite_payload}`;
+}
+
+async function openGroupSheet(g) {
+  const members = g.members.map((m) => `
+    <div class="split-row">
+      <span>${m.is_me ? "⭐ " : ""}${esc(m.name)}</span>
+      <span style="text-align:right"><b class="money">${fmt(m.limit)}</b>
+        <div style="font-size:11.5px;color:var(--hint)">${t("grp_used")}: ${fmt(m.used)}</div></span>
+    </div>`).join("");
+  openSheet(`<h2 style="margin:4px 0 6px">👥 ${esc(g.name)}</h2>
+    <div class="split-row"><span>${t("grp_total")}</span><b class="money">${fmt(g.total_limit)}</b></div>
+    <div class="split-row"><span>${t("grp_free")}</span><b class="money" style="color:var(--green)">${fmt(g.free)}</b></div>
+    <button class="btn" id="grpPay" ${g.free >= 1000 ? "" : "disabled"}>💳 ${t("grp_pay")}</button>
+
+    <div class="section-title">${t("grp_members")}</div>
+    <div class="card" style="margin:0 0 10px">${members}</div>
+
+    <div class="field-inline" style="align-items:flex-end">
+      <div class="field" style="margin:0"><label>${t("grp_my_limit")}</label>
+        <input id="grpMyLimit" type="number" inputmode="numeric" min="0" value="${g.my_limit || ""}"></div>
+      <button class="btn small" id="grpSaveLimit" style="height:44px">${t("grp_save")}</button>
+    </div>
+    <div style="font-size:12px;color:var(--hint);line-height:1.45;margin:6px 0 12px">💡 ${t("grp_limit_hint")}</div>
+
+    <button class="btn ghost" id="grpInvite">🔗 ${t("grp_invite")}</button>
+    <div id="grpAddFriends"></div>
+    <button class="btn danger small" id="grpLeave" style="width:100%;margin-top:8px">${t("grp_leave")}</button>`);
+
+  sheet.querySelector("#grpPay").addEventListener("click", () => {
+    haptic();
+    closeSheet();
+    openQrPay({ groupId: g.id, groupName: g.name, groupFree: g.free });
+  });
+  sheet.querySelector("#grpSaveLimit").addEventListener("click", async () => {
+    const limit = Math.round(Number(sheet.querySelector("#grpMyLimit").value) || 0);
+    try {
+      const fresh = await apiJson(`/api/groups/${g.id}/limit`, "POST", { limit });
+      toast(t("grp_saved"));
+      await loadGroups();
+      openGroupSheet(fresh);
+    } catch (e) { toast(t("error") + ": " + e.message); }
+  });
+  sheet.querySelector("#grpInvite").addEventListener("click", () => {
+    haptic();
+    const link = groupInviteLink(g);
+    const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(t("grp_invite_text").replace("{name}", g.name))}`;
+    try { tg.openTelegramLink(shareUrl); }
+    catch (e) { navigator.clipboard.writeText(link); toast("🔗 " + link); }
+  });
+  sheet.querySelector("#grpLeave").addEventListener("click", async () => {
+    try {
+      await api(`/api/groups/${g.id}/leave`, { method: "POST" });
+      closeSheet();
+      toast(t("grp_left"));
+      loadGroups();
+    } catch (e) {
+      toast(String(e.message || "").startsWith("409") ? t("grp_leave_debts") : t("error") + ": " + e.message);
+    }
+  });
+
+  // Друзья, которых ещё нет в группе — добавить одним нажатием
+  let friends = [];
+  try { friends = await api("/api/friends"); } catch (e) {}
+  const inGroup = new Set(g.members.map((m) => m.user_id));
+  friends = friends.filter((f) => !inGroup.has(f.user_id));
+  const box = document.getElementById("grpAddFriends");
+  if (!box || !friends.length) return;
+  box.innerHTML = `<div class="section-title">${t("grp_add_friends")}</div><div class="avatars">` +
+    friends.map((f) => `<span class="avatar-chip" data-add-friend="${f.user_id}" style="cursor:pointer">＋ ${esc(f.name)}</span>`).join("") + `</div>`;
+  box.querySelectorAll("[data-add-friend]").forEach((chip) => chip.addEventListener("click", async () => {
+    haptic();
+    try {
+      const fresh = await apiJson(`/api/groups/${g.id}/members`, "POST", { user_id: Number(chip.dataset.addFriend) });
+      await loadGroups();
+      openGroupSheet(fresh);
+    } catch (e) { toast(t("error") + ": " + e.message); }
+  }));
+}
+
 function openQrPay(prefill = {}) {
-  qrDraft = { text: "", file: null, amount: prefill.amount ? Math.round(prefill.amount) : "", billId: prefill.billId || null };
+  qrDraft = {
+    text: "", file: null, amount: prefill.amount ? Math.round(prefill.amount) : "", billId: prefill.billId || null,
+    groupId: prefill.groupId || null, groupName: prefill.groupName || "", groupFree: prefill.groupFree || 0,
+  };
   document.querySelectorAll(".page").forEach((p) => p.classList.remove("active"));
   const el = document.getElementById("page-scan");
   el.classList.add("active");
@@ -1323,6 +1630,8 @@ function renderQrPay() {
     <button class="back-btn" id="qrBack">‹ ${t("bill_back")}</button>
     <h1>💳 ${t("qr_title")}</h1>
     <div class="sub">${t("qr_sub")}</div>
+    ${d.groupId ? `<div class="card" style="font-size:13.5px">👥 ${t("grp_paying_for")} <b>${esc(d.groupName)}</b><br>
+      <span style="color:var(--hint)">${t("grp_free")}: ${fmt(d.groupFree)}</span></div>` : ""}
 
     <div class="section-title">${t("qr_step1")}</div>
     <div class="card">${qrBlock}</div>
@@ -1385,6 +1694,7 @@ function renderQrPay() {
     const a = Math.round(Number(amountEl.value) || 0);
     if (!d.text && !d.file) { toast(t("qr_need_qr")); return; }
     if (a < 1000) { toast(t("qr_min")); return; }
+    if (d.groupId && a > d.groupFree) { toast(t("grp_over").replace("{free}", fmt(d.groupFree))); return; }
     const btn = ev.currentTarget;
     btn.disabled = true;
     haptic("medium");
@@ -1392,12 +1702,13 @@ function renderQrPay() {
     form.append("amount", String(a));
     form.append("qr_text", d.text || "");
     if (d.billId) form.append("bill_id", String(d.billId));
+    if (d.groupId) form.append("group_id", String(d.groupId));
     if (d.file) form.append("photo", d.file);
     try {
       await api("/api/qr", { method: "POST", body: form });
       qrDraft = null;
       try { tg.HapticFeedback.notificationOccurred("success"); } catch (e) {}
-      showTab("scan");
+      showTab("splits");
       toast(t("qr_sent"));
     } catch (e) {
       btn.disabled = false;
