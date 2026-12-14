@@ -53,6 +53,7 @@ TEXTS = {
         "own_contact": "Пришли, пожалуйста, свой собственный контакт кнопкой ниже.",
         "phone_ok": "Готово, номер привязан ✅\n\nЖми кнопку — и вперёд 👇",
         "ref_ok": "🤝 {name} добавлен(а) в твои друзья!\n\nТеперь вы можете делить счета вместе — открывай приложение 👇",
+        "group_joined": "👥 Ты в группе «{name}»!\n\nОткрой приложение → «Траты» и поставь свой лимит — сколько готов взять на себя 👇",
         "bill_invite": "🧾 Тебя пригласили разделить счёт!\n\nОткрывай приложение и отмечай свои позиции 👇",
     },
     "uz": {
@@ -71,6 +72,7 @@ TEXTS = {
         "own_contact": "Iltimos, quyidagi tugma orqali o'z kontaktingizni yuboring.",
         "phone_ok": "Tayyor, raqam bog'landi ✅\n\nTugmani bosing 👇",
         "ref_ok": "🤝 {name} do'stlaringizga qo'shildi!\n\nEndi cheklarni birga bo'lishingiz mumkin — ilovani oching 👇",
+        "group_joined": "👥 Siz «{name}» guruhidasiz!\n\nIlovani oching → «Xarajatlar» va o'z limitingizni belgilang 👇",
         "bill_invite": "🧾 Sizni chekni bo'lishishga taklif qilishdi!\n\nIlovani oching va o'z pozitsiyalaringizni belgilang 👇",
     },
     "en": {
@@ -89,6 +91,7 @@ TEXTS = {
         "own_contact": "Please share your own contact using the button below.",
         "phone_ok": "Done, phone linked ✅\n\nTap the button and go 👇",
         "ref_ok": "🤝 {name} is now your friend!\n\nYou can split bills together — open the app 👇",
+        "group_joined": "👥 You're in the group «{name}»!\n\nOpen the app → «Splits» and set your limit 👇",
         "bill_invite": "🧾 You've been invited to split a bill!\n\nOpen the app and mark your items 👇",
     },
 }
@@ -174,6 +177,25 @@ async def on_start_deeplink(message: Message, command: CommandObject):
             db.commit()
             await message.answer(
                 TEXTS[lang]["ref_ok"].format(name=ref.first_name or "@" + (ref.username or "?")),
+                reply_markup=_open_app_keyboard(lang),
+            )
+        else:
+            await message.answer(TEXTS[lang]["welcome_back"], reply_markup=_open_app_keyboard(lang))
+    elif payload.startswith("grp_"):
+        # Приглашение в группу для оплат по QR
+        from models import QrGroup, QrGroupMember
+        try:
+            gid = int(payload[4:])
+        except ValueError:
+            gid = 0
+        g = db.get(QrGroup, gid) if gid else None
+        if g:
+            if not db.query(QrGroupMember).filter_by(group_id=g.id, user_id=user.id).first():
+                db.add(QrGroupMember(group_id=g.id, user_id=user.id, limit_amount=0))
+                _ensure_friends_db(db, user.id, g.created_by)
+                db.commit()
+            await message.answer(
+                TEXTS[lang]["group_joined"].format(name=g.name),
                 reply_markup=_open_app_keyboard(lang),
             )
         else:

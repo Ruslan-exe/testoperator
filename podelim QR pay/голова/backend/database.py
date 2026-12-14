@@ -19,6 +19,27 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 def init_db():
     Base.metadata.create_all(bind=engine)
     _migrate()
+    _migrate_qr_debts()
+
+
+def _migrate_qr_debts():
+    """Старые оплаты по QR (до деления с друзьями) не имели строк долга —
+    создаём плательщику строку на всю сумму, с тем же статусом."""
+    from models import QrPayment, QrDebt
+    db = SessionLocal()
+    try:
+        have = {r[0] for r in db.query(QrDebt.payment_id).distinct().all()}
+        for p in db.query(QrPayment).filter(QrPayment.status.in_(["paid", "settled"])).all():
+            if p.id in have:
+                continue
+            db.add(QrDebt(
+                payment_id=p.id, user_id=p.user_id, amount=p.amount, is_payer=True,
+                status="settled" if p.status == "settled" else "active",
+                created_at=p.paid_at, settled_at=p.settled_at, settled_total=p.settled_total,
+            ))
+        db.commit()
+    finally:
+        db.close()
 
 
 def _migrate():
@@ -40,6 +61,7 @@ def _migrate():
     add_column_if_missing("users", "lang", "lang VARCHAR DEFAULT 'ru'")
     add_column_if_missing("users", "referred_by", "referred_by INTEGER")
     add_column_if_missing("participants", "confirmed", "confirmed BOOLEAN DEFAULT 0")
+    add_column_if_missing("qr_payments", "group_id", "group_id INTEGER")
 
     # Индексы: create_all не добавляет их в уже существующие таблицы,
     # поэтому досоздаём недостающие (безопасно повторять при каждом старте).

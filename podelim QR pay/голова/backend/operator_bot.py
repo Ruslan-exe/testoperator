@@ -21,14 +21,14 @@ from datetime import datetime
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import CommandStart
 from aiogram.types import (
-    Message, CallbackQuery, BufferedInputFile,
+    Message, CallbackQuery, BufferedInputFile, FSInputFile,
     ReplyKeyboardMarkup, KeyboardButton,
     InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo,
 )
 
 from config import OPERATOR_BOT_TOKEN, OPERATOR_IDS, QR_PAYBACK_INFO, MINI_APP_URL
 from database import SessionLocal
-from models import QrPayment, User
+from models import QrPayment, QrDebt, User
 from fees import debt_breakdown
 
 log = logging.getLogger("operator_bot")
@@ -74,6 +74,16 @@ def request_text(p: QrPayment, user: User | None) -> str:
         f"От: {who(user, p.user_id)}",
         f"Оплатить: <b>{money(p.amount)}</b>",
     ]
+    if p.group_id:
+        from models import QrGroup
+        from database import SessionLocal as _S
+        _db = _S()
+        try:
+            g = _db.get(QrGroup, p.group_id)
+            if g:
+                lines.append(f"Группа: {html.escape(g.name)}")
+        finally:
+            _db.close()
     if p.qr_text:
         lines.append(f"QR: <code>{html.escape(p.qr_text[:500])}</code>")
     return "\n".join(lines)
@@ -101,6 +111,10 @@ USER_TEXTS = {
         "payback": "\n\nКуда вернуть: {info}",
         "rejected": "❌ Заявку на оплату {amount} отклонили. Попробуйте отсканировать QR ещё раз.",
         "settled": "🎉 Долг {total} закрыт. Спасибо!",
+        "share_ask": "👥 {payer} разделил(а) с вами оплату по QR.\n\nВаша доля: <b>{amount}</b> (+ комиссия {fee}).\nОткройте приложение → «Траты», чтобы подтвердить или отказаться.",
+        "share_ok": "✅ {name} подтвердил(а) свою долю {amount}. Ваш долг уменьшился.",
+        "share_no": "❌ {name} отказался(ась) от доли {amount}. Эта сумма остаётся на вас.",
+        "group_added": "👥 {who} добавил(а) вас в группу «{group}».\n\nОткройте приложение → «Траты» → группа и поставьте свой лимит — сколько готовы взять на себя.",
         "open": "🧾 Открыть Tolash",
     },
     "uz": {
@@ -114,6 +128,10 @@ USER_TEXTS = {
         "payback": "\n\nQayerga qaytarish: {info}",
         "rejected": "❌ {amount} to'lov so'rovi rad etildi. QR kodni qayta skanerlab ko'ring.",
         "settled": "🎉 {total} qarz yopildi. Rahmat!",
+        "share_ask": "👥 {payer} QR to'lovni siz bilan bo'lishdi.\n\nSizning ulushingiz: <b>{amount}</b> (+ komissiya {fee}).\nTasdiqlash yoki rad etish uchun ilovani oching → «Xarajatlar».",
+        "share_ok": "✅ {name} o'z ulushini {amount} tasdiqladi. Qarzingiz kamaydi.",
+        "share_no": "❌ {name} {amount} ulushidan voz kechdi. Bu summa sizda qoladi.",
+        "group_added": "👥 {who} sizni «{group}» guruhiga qo'shdi.\n\nIlovani oching → «Xarajatlar» → guruh va o'z limitingizni belgilang.",
         "open": "🧾 Tolashni ochish",
     },
     "en": {
@@ -127,6 +145,10 @@ USER_TEXTS = {
         "payback": "\n\nWhere to return: {info}",
         "rejected": "❌ The payment request for {amount} was declined. Try scanning the QR again.",
         "settled": "🎉 Debt of {total} is closed. Thank you!",
+        "share_ask": "👥 {payer} split a QR payment with you.\n\nYour share: <b>{amount}</b> (+ fee {fee}).\nOpen the app → «Splits» to confirm or decline.",
+        "share_ok": "✅ {name} confirmed their share of {amount}. Your debt went down.",
+        "share_no": "❌ {name} declined the share of {amount}. It stays on you.",
+        "group_added": "👥 {who} added you to the group «{group}».\n\nOpen the app → «Splits» → the group and set your limit.",
         "open": "🧾 Open Tolash",
     },
 }
@@ -150,6 +172,9 @@ async def _notify_user(user: User | None, key: str, **kw):
         await user_bot.send_message(user.id, text, parse_mode="HTML", reply_markup=kb)
     except Exception as e:
         log.warning("Не смог написать пользователю %s: %s", user.id, e)
+
+
+notify_user = _notify_user  # для main.py
 
 
 # ------------------------------------------------------------
@@ -226,33 +251,64 @@ async def op_pending(message: Message):
         db.close()
 
 
+def close_payment_if_done(db, payment_id: int):
+    """Оплата считается закрытой, когда по ней не осталось ни одного долга."""
+    p = db.get(QrPayment, payment_id)
+    if not p or p.status != "paid":
+        return
+    db.flush()  # autoflush выключен — сначала сохраняем только что изменённые строки
+    left = db.query(QrDebt).filter(
+        QrDebt.payment_id == payment_id, QrDebt.status.in_(["active", "pending"])
+    ).count()
+    if left == 0:
+        p.status = "settled"
+        p.settled_at = datetime.utcnow()
+        p.settled_total = sum(
+            d.settled_total or 0 for d in db.query(QrDebt).filter(
+                QrDebt.payment_id == payment_id, QrDebt.status == "settled")
+        )
+
+
 @op_dp.message(F.text == BTN_DEBTORS)
 async def op_debtors(message: Message):
     if not is_operator(message.from_user.id):
         return
     db = SessionLocal()
     try:
-        rows = db.query(QrPayment).filter(QrPayment.status == "paid").order_by(QrPayment.paid_at).all()
-        if not rows:
-            await message.answer("Должников нет 🎉", reply_markup=menu())
-            return
+        rows = (
+            db.query(QrDebt).filter(QrDebt.status == "active", QrDebt.amount > 0)
+            .order_by(QrDebt.payment_id, QrDebt.id).all()
+        )
         grand = 0
-        for p in rows:
-            user = db.get(User, p.user_id)
-            d = debt_breakdown(p.amount, p.paid_at)
+        for debt in rows:
+            p = db.get(QrPayment, debt.payment_id)
+            user = db.get(User, debt.user_id)
+            d = debt_breakdown(debt.amount, p.paid_at)
             grand += d["total"]
+            role = "" if debt.is_payer else " · доля в чужом счёте"
             text = (
-                f"👤 {who(user, p.user_id)}\n"
+                f"👤 {who(user, debt.user_id)}\n"
                 f"Должен сейчас: <b>{money(d['total'])}</b>\n"
                 f"<i>{money(d['amount'])} + комиссия {money(d['fee'])}"
                 + (f" + {d['days']} дн. × {money(d['daily'])}" if d["days"] else "")
-                + f" · заявка #{p.id}</i>"
+                + f" · заявка #{p.id}{role}</i>"
             )
             kb = InlineKeyboardMarkup(inline_keyboard=[[
-                InlineKeyboardButton(text="✅ Долг погашен", callback_data=f"settle?:{p.id}"),
+                InlineKeyboardButton(text="✅ Долг погашен", callback_data=f"dsettle?:{debt.id}"),
             ]])
             await message.answer(text, parse_mode="HTML", reply_markup=kb)
-        await message.answer(f"Всего должны: <b>{money(grand)}</b>", parse_mode="HTML", reply_markup=menu())
+        if rows:
+            await message.answer(f"Всего должны: <b>{money(grand)}</b>", parse_mode="HTML", reply_markup=menu())
+        else:
+            await message.answer("Должников нет 🎉", reply_markup=menu())
+
+        # Excel-отчёт: должники на сегодня + история погашенных
+        from report import build_debtors_report
+        path = build_debtors_report(db)
+        await message.answer_document(
+            FSInputFile(path, filename=path.rsplit("/", 1)[-1]),
+            caption="📊 Отчёт по должникам на сегодня",
+        )
     finally:
         db.close()
 
@@ -281,6 +337,9 @@ async def op_paid(cb: CallbackQuery):
             return
         p.status = "paid"
         p.paid_at = datetime.utcnow()
+        # Вся сумма пока на плательщике — потом он может разделить её с друзьями
+        db.add(QrDebt(payment_id=p.id, user_id=p.user_id, amount=p.amount, is_payer=True,
+                      status="active", created_at=p.paid_at, confirmed_at=p.paid_at))
         db.commit()
         user = db.get(User, p.user_id)
         d = debt_breakdown(p.amount, p.paid_at)
@@ -313,48 +372,64 @@ async def op_reject(cb: CallbackQuery):
         db.close()
 
 
-@op_dp.callback_query(F.data.startswith("settle?:"))
+def _settle_kb(debt_id: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="✅ Долг погашен", callback_data=f"dsettle?:{debt_id}"),
+    ]])
+
+
+@op_dp.callback_query(F.data.startswith("dsettle?:"))
 async def op_settle_ask(cb: CallbackQuery):
     """Защита от случайного нажатия: сначала переспрашиваем."""
     if not is_operator(cb.from_user.id):
         return await cb.answer("Нет доступа", show_alert=True)
-    pid = int(cb.data.split(":")[1])
+    did = int(cb.data.split(":")[1])
     await cb.message.edit_reply_markup(reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text="Да, деньги получил", callback_data=f"settle:{pid}"),
-        InlineKeyboardButton(text="Нет", callback_data=f"settleno:{pid}"),
+        InlineKeyboardButton(text="Да, деньги получил", callback_data=f"dsettle:{did}"),
+        InlineKeyboardButton(text="Нет", callback_data=f"dsettleno:{did}"),
     ]]))
     await cb.answer()
 
 
-@op_dp.callback_query(F.data.startswith("settleno:"))
+@op_dp.callback_query(F.data.startswith("dsettleno:"))
 async def op_settle_no(cb: CallbackQuery):
-    pid = int(cb.data.split(":")[1])
-    await cb.message.edit_reply_markup(reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text="✅ Долг погашен", callback_data=f"settle?:{pid}"),
-    ]]))
+    did = int(cb.data.split(":")[1])
+    await cb.message.edit_reply_markup(reply_markup=_settle_kb(did))
     await cb.answer()
 
 
-@op_dp.callback_query(F.data.startswith("settle:"))
+@op_dp.callback_query(F.data.startswith("dsettle:"))
 async def op_settle(cb: CallbackQuery):
     if not is_operator(cb.from_user.id):
         return await cb.answer("Нет доступа", show_alert=True)
-    pid = int(cb.data.split(":")[1])
+    did = int(cb.data.split(":")[1])
     db = SessionLocal()
     try:
-        p = db.get(QrPayment, pid)
-        if not p or p.status != "paid":
+        debt = db.get(QrDebt, did)
+        if not debt or debt.status != "active":
             await cb.answer("Этот долг уже закрыт", show_alert=True)
             return
+        p = db.get(QrPayment, debt.payment_id)
         now = datetime.utcnow()
-        d = debt_breakdown(p.amount, p.paid_at, now)
-        p.status = "settled"
-        p.settled_at = now
-        p.settled_total = d["total"]
+        d = debt_breakdown(debt.amount, p.paid_at, now)
+        debt.status = "settled"
+        debt.settled_at = now
+        debt.settled_total = d["total"]
+        if debt.is_payer:
+            # Неподтверждённые приглашения после погашения плательщика больше не нужны
+            for other in db.query(QrDebt).filter(QrDebt.payment_id == p.id, QrDebt.status == "pending"):
+                other.status = "cancelled"
+        close_payment_if_done(db, p.id)
         db.commit()
-        user = db.get(User, p.user_id)
-        await _replace_text(cb, f"👤 {who(user, p.user_id)}\n✅ <b>Долг погашен</b>: {money(d['total'])} · заявка #{p.id}")
+        user = db.get(User, debt.user_id)
+        await _replace_text(cb, f"👤 {who(user, debt.user_id)}\n✅ <b>Долг погашен</b>: {money(d['total'])} · заявка #{p.id}")
         await cb.answer("Долг закрыт ✅")
         await _notify_user(user, "settled", total=money(d["total"]))
     finally:
         db.close()
+
+
+# Кнопки из сообщений старой версии бота — просим обновить список
+@op_dp.callback_query(F.data.startswith("settle"))
+async def op_settle_legacy(cb: CallbackQuery):
+    await cb.answer("Список устарел — нажмите «💰 Должники» ещё раз", show_alert=True)

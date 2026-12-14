@@ -11,6 +11,7 @@ FastAPI backend для Mini App "Tolash".
 Авторизация — через заголовок X-Telegram-Init-Data (это initData из
 Telegram.WebApp), проверяется в telegram_auth.validate_init_data.
 """
+import html
 from decimal import Decimal
 from datetime import datetime, timedelta
 from collections import defaultdict
@@ -25,13 +26,13 @@ from aiogram.types import Update
 from sqlalchemy import func, or_, and_
 
 from database import get_db, init_db
-from models import User, Bill, Item, Participant, ItemShare, Friendship, QrPayment
+from models import User, Bill, Item, Participant, ItemShare, Friendship, QrPayment, QrDebt, QrGroup, QrGroupMember
 from ocr import parse_receipt
 from splitter import compute_split
 from telegram_auth import validate_init_data
 from config import USE_WEBHOOK, PUBLIC_BACKEND_URL, WEBHOOK_SECRET
 from bot import bot as tg_bot, dp as tg_dp
-from operator_bot import op_bot, op_dp, send_new_request
+from operator_bot import op_bot, op_dp, send_new_request, notify_user, money
 from fees import debt_breakdown, calc_fee, calc_daily
 
 app = FastAPI(title="Tolash API")
@@ -881,31 +882,71 @@ def close_bill(bill_id: int, db: Session = Depends(get_db), user: User = Depends
 # ============================================================
 #  Оплата по QR (оператор платит за человека, человек потом возвращает)
 # ============================================================
+#
+#  QrPayment — сама оплата (QR + сумма + статус у оператора).
+#  QrDebt    — кто сколько должен по этой оплате. После «Оплатил» вся сумма
+#              на плательщике; он может разделить её с друзьями — каждый
+#              друг подтверждает свою долю, и у него появляется свой долг
+#              со своей комиссией и своими процентами по дням.
 
 QR_MIN_AMOUNT = 1000          # защита от опечаток: меньше 1 000 сум не принимаем
 QR_MAX_AMOUNT = 50_000_000
 
 
-def _qr_serialize(p: QrPayment) -> dict:
-    d = debt_breakdown(p.amount, p.paid_at)
+def _uname(db: Session, uid: int) -> str:
+    u = db.get(User, uid)
+    if not u:
+        return str(uid)
+    return u.first_name or (u.username and "@" + u.username) or str(uid)
+
+
+def _debt_view(d: QrDebt, p: QrPayment) -> dict:
+    """Долг одного человека на сейчас."""
+    b = debt_breakdown(d.amount, p.paid_at)
+    return {
+        "amount": d.amount,
+        "fee": b["fee"],
+        "daily": b["daily"],
+        "days": b["days"] if d.status == "active" else 0,
+        "to_return": d.settled_total if d.status == "settled" else b["total"],
+    }
+
+
+def _qr_serialize(db: Session, p: QrPayment, me_id: int) -> dict:
+    debts = db.query(QrDebt).filter(QrDebt.payment_id == p.id).order_by(QrDebt.id).all()
+    mine = next((d for d in debts if d.user_id == me_id and d.status != "cancelled"), None)
+    is_payer = p.user_id == me_id
     out = {
         "id": p.id,
         "amount": p.amount,
-        "fee": d["fee"],
-        "daily": d["daily"],
-        "status": p.status,
+        "status": p.status,              # pending | paid | rejected | settled
+        "is_payer": is_payer,
+        "payer_name": _uname(db, p.user_id),
         "bill_id": p.bill_id,
+        "group_id": p.group_id,
+        "group_name": (db.get(QrGroup, p.group_id).name if p.group_id and db.get(QrGroup, p.group_id) else None),
         "created_at": (p.created_at or datetime.utcnow()).isoformat(),
         "paid_at": p.paid_at.isoformat() if p.paid_at else None,
-        "days": d["days"] if p.status == "paid" else 0,
-        # Сколько вернуть: для оплаченных — с учётом дней; для погашенных — итог
-        "to_return": (
-            d["total"] if p.status == "paid"
-            else p.settled_total if p.status == "settled"
-            else d["amount"] + d["fee"]
-        ),
+        "my_debt": None,
+        "shares": [],
     }
+    if p.status == "pending":
+        b = debt_breakdown(p.amount, None)
+        out["my_debt"] = {"amount": p.amount, "fee": b["fee"], "daily": b["daily"], "days": 0,
+                          "to_return": b["total"], "status": "waiting", "debt_id": None}
+    elif mine:
+        out["my_debt"] = {**_debt_view(mine, p), "status": mine.status, "debt_id": mine.id}
+    if is_payer:
+        out["shares"] = [
+            {"debt_id": d.id, "user_id": d.user_id, "name": _uname(db, d.user_id),
+             "amount": d.amount, "status": d.status}
+            for d in debts if not d.is_payer and d.status in ("pending", "active", "settled", "declined")
+        ]
     return out
+
+
+def _payer_debt(db: Session, payment_id: int) -> QrDebt | None:
+    return db.query(QrDebt).filter(QrDebt.payment_id == payment_id, QrDebt.is_payer == True).first()  # noqa: E712
 
 
 @app.get("/api/qr/quote")
@@ -920,6 +961,7 @@ async def create_qr_payment(
     amount: float = Form(...),
     qr_text: str = Form(default=""),
     bill_id: int | None = Form(default=None),
+    group_id: int | None = Form(default=None),
     photo: UploadFile | None = File(default=None),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
@@ -934,14 +976,23 @@ async def create_qr_payment(
     if not qr_text and not photo_bytes:
         raise HTTPException(status_code=422, detail="Нужен QR: отсканируйте его или пришлите фото")
 
-    # Нельзя набирать новые долги, пока висит неоплаченный/непогашенный
-    open_one = db.query(QrPayment).filter(
-        QrPayment.user_id == user.id, QrPayment.status.in_(["pending", "paid"])
-    ).first()
-    if open_one:
-        raise HTTPException(status_code=409, detail="У вас уже есть незакрытая оплата по QR")
+    waiting = db.query(QrPayment).filter(QrPayment.user_id == user.id, QrPayment.status == "pending").first()
+    if group_id:
+        # Оплата от группы: вместо правила «один долг» — проверка свободного лимита группы
+        if not _membership(db, group_id, user.id):
+            raise HTTPException(status_code=403, detail="Вы не в этой группе")
+        if waiting:
+            raise HTTPException(status_code=409, detail="У вас уже есть заявка, которая ждёт оплаты")
+        free = _group_info(db, db.get(QrGroup, group_id), user.id)["free"]
+        if a > free:
+            raise HTTPException(status_code=422, detail=f"Сумма больше свободного лимита группы ({free})")
+    else:
+        # Личная оплата: нельзя набирать новые долги, пока висит своя незакрытая
+        owing = db.query(QrDebt).filter(QrDebt.user_id == user.id, QrDebt.status == "active", QrDebt.amount > 0).first()
+        if waiting or owing:
+            raise HTTPException(status_code=409, detail="У вас уже есть незакрытая оплата по QR")
 
-    p = QrPayment(user_id=user.id, bill_id=bill_id, amount=a, fee=calc_fee(a), qr_text=qr_text or None)
+    p = QrPayment(user_id=user.id, bill_id=bill_id, group_id=group_id, amount=a, fee=calc_fee(a), qr_text=qr_text or None)
     db.add(p)
     db.commit()
     db.refresh(p)
@@ -950,14 +1001,282 @@ async def create_qr_payment(
     except Exception:
         pass  # заявка уже в базе — оператор увидит её в «📋 Ждут оплаты»
     db.refresh(p)
-    return _qr_serialize(p)
+    return _qr_serialize(db, p, user.id)
 
 
 @app.get("/api/qr")
 def my_qr_payments(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    """Мои оплаты по QR (последние 20) — для раздела «Скан»."""
+    """Мои оплаты по QR: где я плательщик и где со мной разделили счёт.
+    Суммы долга считаются на сейчас — поэтому каждый день они сами растут."""
+    as_friend = {
+        r[0] for r in db.query(QrDebt.payment_id).filter(
+            QrDebt.user_id == user.id, QrDebt.is_payer == False,  # noqa: E712
+            QrDebt.status.in_(["pending", "active", "settled"]),
+        ).all()
+    }
     rows = (
-        db.query(QrPayment).filter(QrPayment.user_id == user.id)
-        .order_by(QrPayment.id.desc()).limit(20).all()
+        db.query(QrPayment)
+        .filter(or_(QrPayment.user_id == user.id, QrPayment.id.in_(as_friend or {-1})))
+        .order_by(QrPayment.id.desc()).limit(30).all()
     )
-    return [_qr_serialize(p) for p in rows]
+    return [_qr_serialize(db, p, user.id) for p in rows]
+
+
+class SharePayload(BaseModel):
+    user_id: int
+    amount: float
+
+
+@app.post("/api/qr/{payment_id}/shares")
+async def add_qr_share(
+    payment_id: int,
+    payload: SharePayload,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Плательщик делит оплаченный счёт: назначает другу долю. Друг должен подтвердить."""
+    p = db.get(QrPayment, payment_id)
+    if not p or p.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Оплата не найдена")
+    if p.status != "paid":
+        raise HTTPException(status_code=409, detail="Делить можно только оплаченный счёт")
+    payer = _payer_debt(db, p.id)
+    if not payer or payer.status != "active":
+        raise HTTPException(status_code=409, detail="Ваш долг по этому счёту уже закрыт")
+    friend = db.get(User, payload.user_id)
+    if not friend or friend.id <= 0 or friend.id == user.id:
+        raise HTTPException(status_code=422, detail="Выберите друга из списка")
+    if p.group_id:
+        # Оплата группы: делим между участниками группы, в пределах их личных лимитов
+        if not _membership(db, p.group_id, friend.id):
+            raise HTTPException(status_code=403, detail="Этот человек не в группе")
+    elif friend.id not in {f.id for f in _friends_of(db, user.id)}:
+        raise HTTPException(status_code=403, detail="Делить можно только с друзьями")
+    if db.query(QrDebt).filter(QrDebt.payment_id == p.id, QrDebt.user_id == friend.id,
+                               QrDebt.status.in_(["pending", "active"])).first():
+        raise HTTPException(status_code=409, detail="Этому другу уже назначена доля")
+
+    a = int(round(payload.amount))
+    pending_sum = sum(
+        d.amount for d in db.query(QrDebt).filter(QrDebt.payment_id == p.id, QrDebt.status == "pending")
+    )
+    if a < QR_MIN_AMOUNT or a > payer.amount - pending_sum:
+        raise HTTPException(status_code=422, detail="Доля больше, чем осталось на вас")
+    if p.group_id:
+        m_free = _member_free(db, p.group_id, friend.id)
+        if a > m_free:
+            raise HTTPException(status_code=422, detail=f"Доля больше свободного лимита участника ({m_free})")
+
+    d = QrDebt(payment_id=p.id, user_id=friend.id, amount=a, is_payer=False, status="pending")
+    db.add(d)
+    _ensure_friends(db, user.id, friend.id)
+    db.commit()
+    await notify_user(friend, "share_ask", payer=html.escape(user.first_name or "Друг"),
+                      amount=money(a), fee=money(calc_fee(a)))
+    return _qr_serialize(db, p, user.id)
+
+
+@app.delete("/api/qr/shares/{debt_id}")
+def cancel_qr_share(debt_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Плательщик отменяет долю, которую друг ещё не подтвердил."""
+    d = db.get(QrDebt, debt_id)
+    p = db.get(QrPayment, d.payment_id) if d else None
+    if not d or not p or p.user_id != user.id or d.is_payer:
+        raise HTTPException(status_code=404, detail="Доля не найдена")
+    if d.status != "pending":
+        raise HTTPException(status_code=409, detail="Друг уже ответил — отменить нельзя")
+    d.status = "cancelled"
+    db.commit()
+    return _qr_serialize(db, p, user.id)
+
+
+@app.post("/api/qr/shares/{debt_id}/{answer}")
+async def answer_qr_share(
+    debt_id: int, answer: str,
+    db: Session = Depends(get_db), user: User = Depends(get_current_user),
+):
+    """Друг подтверждает (confirm) или отклоняет (decline) свою долю."""
+    if answer not in ("confirm", "decline"):
+        raise HTTPException(status_code=404, detail="Не найдено")
+    d = db.get(QrDebt, debt_id)
+    if not d or d.user_id != user.id or d.is_payer:
+        raise HTTPException(status_code=404, detail="Доля не найдена")
+    if d.status != "pending":
+        raise HTTPException(status_code=409, detail="Вы уже ответили")
+    p = db.get(QrPayment, d.payment_id)
+    payer = _payer_debt(db, p.id)
+    payer_user = db.get(User, p.user_id)
+    name = html.escape(user.first_name or "Друг")
+
+    if answer == "decline" or not payer or payer.status != "active" or payer.amount < d.amount:
+        d.status = "declined" if answer == "decline" else "cancelled"
+        db.commit()
+        if answer == "decline":
+            await notify_user(payer_user, "share_no", name=name, amount=money(d.amount))
+        else:
+            raise HTTPException(status_code=409, detail="Этот счёт уже закрыт")
+        return _qr_serialize(db, p, user.id)
+
+    # Подтвердил: долг переходит с плательщика на друга
+    d.status = "active"
+    d.confirmed_at = datetime.utcnow()
+    payer.amount -= d.amount
+    if payer.amount <= 0:
+        payer.amount = 0
+        payer.status = "settled"   # всё разобрали друзья — на плательщике ничего не осталось
+        payer.settled_at = datetime.utcnow()
+        payer.settled_total = 0
+    db.commit()
+    await notify_user(payer_user, "share_ok", name=name, amount=money(d.amount))
+    return _qr_serialize(db, p, user.id)
+
+
+# ============================================================
+#  Группы с общим лимитом
+# ============================================================
+#  Каждый участник сам ставит свой лимит. Общий лимит группы = сумма лимитов.
+#  «Занято» у участника = его действующие долги по оплатам группы
+#  + доли, которые ему предложили и он ещё не ответил
+#  + его заявки от группы, которые ждут оператора.
+
+def _membership(db: Session, group_id: int, user_id: int) -> QrGroupMember | None:
+    return db.query(QrGroupMember).filter(
+        QrGroupMember.group_id == group_id, QrGroupMember.user_id == user_id
+    ).first()
+
+
+def _member_used(db: Session, group_id: int, user_id: int) -> int:
+    debts = (
+        db.query(func.coalesce(func.sum(QrDebt.amount), 0))
+        .join(QrPayment, QrPayment.id == QrDebt.payment_id)
+        .filter(QrPayment.group_id == group_id, QrDebt.user_id == user_id,
+                QrDebt.status.in_(["pending", "active"]))
+        .scalar()
+    )
+    waiting = (
+        db.query(func.coalesce(func.sum(QrPayment.amount), 0))
+        .filter(QrPayment.group_id == group_id, QrPayment.user_id == user_id, QrPayment.status == "pending")
+        .scalar()
+    )
+    return int(debts or 0) + int(waiting or 0)
+
+
+def _member_free(db: Session, group_id: int, user_id: int) -> int:
+    m = _membership(db, group_id, user_id)
+    if not m:
+        return 0
+    return max(0, (m.limit_amount or 0) - _member_used(db, group_id, user_id))
+
+
+def _group_used(db: Session, group_id: int) -> int:
+    # Неподтверждённые доли не считаем: они ещё лежат на плательщике
+    active = (
+        db.query(func.coalesce(func.sum(QrDebt.amount), 0))
+        .join(QrPayment, QrPayment.id == QrDebt.payment_id)
+        .filter(QrPayment.group_id == group_id, QrDebt.status == "active")
+        .scalar()
+    )
+    waiting = (
+        db.query(func.coalesce(func.sum(QrPayment.amount), 0))
+        .filter(QrPayment.group_id == group_id, QrPayment.status == "pending")
+        .scalar()
+    )
+    return int(active or 0) + int(waiting or 0)
+
+
+def _group_info(db: Session, g: QrGroup, me_id: int) -> dict:
+    members = db.query(QrGroupMember).filter(QrGroupMember.group_id == g.id).order_by(QrGroupMember.id).all()
+    out_members = []
+    for m in members:
+        used = _member_used(db, g.id, m.user_id)
+        out_members.append({
+            "user_id": m.user_id, "name": _uname(db, m.user_id), "is_me": m.user_id == me_id,
+            "limit": m.limit_amount or 0, "used": used, "free": max(0, (m.limit_amount or 0) - used),
+        })
+    total = sum(m["limit"] for m in out_members)
+    used = _group_used(db, g.id)
+    return {
+        "id": g.id, "name": g.name, "members": out_members,
+        "total_limit": total, "used": used, "free": max(0, total - used),
+        "my_limit": next((m["limit"] for m in out_members if m["is_me"]), 0),
+        "invite_payload": f"grp_{g.id}",
+    }
+
+
+def _my_group(db: Session, group_id: int, user: User) -> QrGroup:
+    g = db.get(QrGroup, group_id)
+    if not g or not _membership(db, group_id, user.id):
+        raise HTTPException(status_code=404, detail="Группа не найдена")
+    return g
+
+
+class GroupCreate(BaseModel):
+    name: str
+    limit: float = 0
+
+
+class GroupLimit(BaseModel):
+    limit: float
+
+
+@app.get("/api/groups")
+def my_groups(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    ids = [r[0] for r in db.query(QrGroupMember.group_id).filter(QrGroupMember.user_id == user.id).all()]
+    groups = db.query(QrGroup).filter(QrGroup.id.in_(ids or [-1])).order_by(QrGroup.id.desc()).all()
+    return [_group_info(db, g, user.id) for g in groups]
+
+
+@app.post("/api/groups")
+def create_group(payload: GroupCreate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    name = (payload.name or "").strip()[:60]
+    if not name:
+        raise HTTPException(status_code=422, detail="Введите название группы")
+    limit = max(0, int(round(payload.limit or 0)))
+    g = QrGroup(name=name, created_by=user.id)
+    db.add(g)
+    db.flush()
+    db.add(QrGroupMember(group_id=g.id, user_id=user.id, limit_amount=limit))
+    db.commit()
+    return _group_info(db, g, user.id)
+
+
+@app.get("/api/groups/{group_id}")
+def get_group(group_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    return _group_info(db, _my_group(db, group_id, user), user.id)
+
+
+@app.post("/api/groups/{group_id}/limit")
+def set_group_limit(group_id: int, payload: GroupLimit, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Участник сам меняет свой лимит. Ниже уже занятого опустить нельзя."""
+    g = _my_group(db, group_id, user)
+    limit = max(0, int(round(payload.limit or 0)))
+    used = _member_used(db, group_id, user.id)
+    if limit < used:
+        raise HTTPException(status_code=422, detail=f"Лимит не может быть меньше уже занятого ({used})")
+    _membership(db, group_id, user.id).limit_amount = limit
+    db.commit()
+    return _group_info(db, g, user.id)
+
+
+@app.post("/api/groups/{group_id}/members")
+async def add_group_member(group_id: int, payload: FriendPayload, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Добавить в группу друга. Его лимит 0, пока он сам его не поставит."""
+    g = _my_group(db, group_id, user)
+    friend = db.get(User, payload.user_id)
+    if not friend or friend.id <= 0 or friend.id not in {f.id for f in _friends_of(db, user.id)}:
+        raise HTTPException(status_code=403, detail="Добавлять можно только друзей")
+    if not _membership(db, group_id, friend.id):
+        db.add(QrGroupMember(group_id=group_id, user_id=friend.id, limit_amount=0))
+        db.commit()
+        await notify_user(friend, "group_added", who=html.escape(user.first_name or "Друг"), group=html.escape(g.name))
+    return _group_info(db, g, user.id)
+
+
+@app.post("/api/groups/{group_id}/leave")
+def leave_group(group_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    _my_group(db, group_id, user)
+    if _member_used(db, group_id, user.id) > 0:
+        raise HTTPException(status_code=409, detail="Сначала закройте долги этой группы")
+    db.delete(_membership(db, group_id, user.id))
+    db.commit()
+    return {"ok": True}

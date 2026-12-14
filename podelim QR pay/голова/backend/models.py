@@ -124,6 +124,7 @@ class QrPayment(Base):
     id = Column(Integer, primary_key=True)
     user_id = Column(Integer, ForeignKey("users.id"), index=True)
     bill_id = Column(Integer, ForeignKey("bills.id"), nullable=True)  # если оплата из конкретного счёта
+    group_id = Column(Integer, ForeignKey("qr_groups.id"), nullable=True)  # если оплата от группы
     amount = Column(Integer)                    # сколько оплатить (сум) — подтверждено человеком
     fee = Column(Integer, default=0)            # разовая комиссия, посчитана при создании
     qr_text = Column(String, nullable=True)     # что зашито в QR (ссылка Payme/Click/…), если считали
@@ -133,3 +134,53 @@ class QrPayment(Base):
     paid_at = Column(DateTime, nullable=True)      # с этого момента считаются дни
     settled_at = Column(DateTime, nullable=True)
     settled_total = Column(Integer, nullable=True)  # сколько человек вернул в итоге
+
+
+class QrDebt(Base):
+    """
+    Долг конкретного человека по оплате QR. Деление счёта с друзьями — это
+    просто несколько таких строк у одной оплаты.
+
+      • Когда оператор нажал «Оплатил», у плательщика появляется строка на всю сумму.
+      • Плательщик делит счёт: другу создаётся строка status=pending («подтверди долю»).
+      • Друг подтвердил → его строка active, а сумма плательщика уменьшается на столько же.
+      • У каждого своя комиссия и свои проценты по дням — считаются в fees.py от amount.
+
+    status: pending (ждёт подтверждения) | active (должен) | declined | cancelled | settled
+    """
+    __tablename__ = "qr_debts"
+
+    id = Column(Integer, primary_key=True)
+    payment_id = Column(Integer, ForeignKey("qr_payments.id"), index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), index=True)
+    amount = Column(Integer)                 # доля этого человека (сум)
+    is_payer = Column(Boolean, default=False)
+    status = Column(String, default="active", index=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    confirmed_at = Column(DateTime, nullable=True)
+    settled_at = Column(DateTime, nullable=True)
+    settled_total = Column(Integer, nullable=True)  # сколько вернул в итоге
+
+
+class QrGroup(Base):
+    """
+    Группа для совместных оплат по QR. Каждый участник сам ставит свой лимит —
+    сколько он готов взять на себя. Общий лимит группы = сумма лимитов.
+    Оплатить по QR «от группы» можно только в пределах свободного лимита.
+    """
+    __tablename__ = "qr_groups"
+
+    id = Column(Integer, primary_key=True)
+    name = Column(String)
+    created_by = Column(Integer, ForeignKey("users.id"))
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class QrGroupMember(Base):
+    __tablename__ = "qr_group_members"
+
+    id = Column(Integer, primary_key=True)
+    group_id = Column(Integer, ForeignKey("qr_groups.id"), index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), index=True)
+    limit_amount = Column(Integer, default=0)   # сколько этот человек готов взять на себя (сум)
+    joined_at = Column(DateTime, default=datetime.utcnow)
