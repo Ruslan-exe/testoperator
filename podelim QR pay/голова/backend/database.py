@@ -19,6 +19,7 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 def init_db():
     Base.metadata.create_all(bind=engine)
     _migrate()
+    _widen_user_ids()
     _migrate_qr_debts()
 
 
@@ -80,3 +81,32 @@ def get_db():
         yield db
     finally:
         db.close()
+
+
+# Все колонки, где хранится telegram id пользователя
+_USER_ID_COLUMNS = [
+    ("friendships", "user_id"), ("friendships", "friend_id"),
+    ("bills", "creator_id"), ("participants", "user_id"), ("item_shares", "user_id"),
+    ("qr_payments", "user_id"), ("qr_debts", "user_id"),
+    ("qr_groups", "created_by"), ("qr_group_members", "user_id"),
+    ("users", "referred_by"), ("users", "id"),
+]
+
+
+def _widen_user_ids():
+    """У новых аккаунтов Telegram id больше 2 147 483 647 и не помещается в
+    INTEGER — такой человек не мог зарегистрироваться (бот молчал, приложение
+    падало). Переводим колонки в BIGINT. Только для Postgres; безопасно
+    повторять при каждом старте (уже широкие колонки пропускаются)."""
+    if not DATABASE_URL.startswith("postgres"):
+        return
+    from sqlalchemy import text
+    with engine.begin() as conn:
+        rows = conn.execute(text(
+            "SELECT table_name, column_name FROM information_schema.columns "
+            "WHERE table_schema = current_schema() AND data_type = 'integer'"
+        )).fetchall()
+        narrow = {(r[0], r[1]) for r in rows}
+        for table, col in _USER_ID_COLUMNS:
+            if (table, col) in narrow:
+                conn.execute(text(f'ALTER TABLE "{table}" ALTER COLUMN "{col}" TYPE BIGINT'))

@@ -9,7 +9,7 @@
 """
 from datetime import datetime
 from sqlalchemy import (
-    Column, Integer, String, Float, DateTime, ForeignKey, Boolean
+    Column, Integer, BigInteger, String, Float, DateTime, ForeignKey, Boolean
 )
 from sqlalchemy.orm import declarative_base, relationship
 
@@ -19,12 +19,13 @@ Base = declarative_base()
 class User(Base):
     __tablename__ = "users"
 
-    id = Column(Integer, primary_key=True)  # это же telegram_id; ОТРИЦАТЕЛЬНЫЕ id — гости без Telegram
+    # BigInteger: у новых аккаунтов Telegram id больше 2 147 483 647 — в обычный Integer не влезает
+    id = Column(BigInteger, primary_key=True, autoincrement=False)  # это же telegram_id; ОТРИЦАТЕЛЬНЫЕ id — гости без Telegram
     phone = Column(String, nullable=True)
     first_name = Column(String, nullable=True)
     username = Column(String, nullable=True)
     lang = Column(String, default="ru")  # ru | uz | en — язык интерфейса
-    referred_by = Column(Integer, nullable=True)  # telegram_id пригласившего (реферальная система)
+    referred_by = Column(BigInteger, nullable=True)  # telegram_id пригласившего (реферальная система)
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
@@ -34,8 +35,8 @@ class Friendship(Base):
     __tablename__ = "friendships"
 
     id = Column(Integer, primary_key=True)
-    user_id = Column(Integer, ForeignKey("users.id"), index=True)
-    friend_id = Column(Integer, ForeignKey("users.id"), index=True)
+    user_id = Column(BigInteger, ForeignKey("users.id"), index=True)
+    friend_id = Column(BigInteger, ForeignKey("users.id"), index=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
@@ -43,7 +44,7 @@ class Bill(Base):
     __tablename__ = "bills"
 
     id = Column(Integer, primary_key=True)
-    creator_id = Column(Integer, ForeignKey("users.id"), index=True)
+    creator_id = Column(BigInteger, ForeignKey("users.id"), index=True)
     title = Column(String, default="Счёт")
     currency = Column(String, default="UZS")
 
@@ -80,7 +81,7 @@ class Participant(Base):
 
     id = Column(Integer, primary_key=True)
     bill_id = Column(Integer, ForeignKey("bills.id"), index=True)
-    user_id = Column(Integer, ForeignKey("users.id"), index=True)
+    user_id = Column(BigInteger, ForeignKey("users.id"), index=True)
     display_name = Column(String, nullable=True)
     # Антифрод: участник подтвердил свой выбор позиций. Любое изменение
     # позиций счёта (создателем) сбрасывает подтверждения у ВСЕХ.
@@ -99,7 +100,7 @@ class ItemShare(Base):
 
     id = Column(Integer, primary_key=True)
     item_id = Column(Integer, ForeignKey("items.id"), index=True)
-    user_id = Column(Integer, ForeignKey("users.id"), index=True)
+    user_id = Column(BigInteger, ForeignKey("users.id"), index=True)
     weight = Column(Float, default=1.0)
 
     item = relationship("Item", back_populates="shares")
@@ -122,7 +123,7 @@ class QrPayment(Base):
     __tablename__ = "qr_payments"
 
     id = Column(Integer, primary_key=True)
-    user_id = Column(Integer, ForeignKey("users.id"), index=True)
+    user_id = Column(BigInteger, ForeignKey("users.id"), index=True)
     bill_id = Column(Integer, ForeignKey("bills.id"), nullable=True)  # если оплата из конкретного счёта
     group_id = Column(Integer, ForeignKey("qr_groups.id"), nullable=True)  # если оплата от группы
     amount = Column(Integer)                    # сколько оплатить (сум) — подтверждено человеком
@@ -152,7 +153,7 @@ class QrDebt(Base):
 
     id = Column(Integer, primary_key=True)
     payment_id = Column(Integer, ForeignKey("qr_payments.id"), index=True)
-    user_id = Column(Integer, ForeignKey("users.id"), index=True)
+    user_id = Column(BigInteger, ForeignKey("users.id"), index=True)
     amount = Column(Integer)                 # доля этого человека (сум)
     is_payer = Column(Boolean, default=False)
     status = Column(String, default="active", index=True)
@@ -172,7 +173,7 @@ class QrGroup(Base):
 
     id = Column(Integer, primary_key=True)
     name = Column(String)
-    created_by = Column(Integer, ForeignKey("users.id"))
+    created_by = Column(BigInteger, ForeignKey("users.id"))
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
@@ -181,6 +182,6 @@ class QrGroupMember(Base):
 
     id = Column(Integer, primary_key=True)
     group_id = Column(Integer, ForeignKey("qr_groups.id"), index=True)
-    user_id = Column(Integer, ForeignKey("users.id"), index=True)
+    user_id = Column(BigInteger, ForeignKey("users.id"), index=True)
     limit_amount = Column(Integer, default=0)   # сколько этот человек готов взять на себя (сум)
     joined_at = Column(DateTime, default=datetime.utcnow)
