@@ -49,7 +49,7 @@ def _sheet(ws, headers, rows, money_cols, total_cols=()):
         for row in ws.iter_rows(min_row=2, max_row=last, min_col=col, max_col=col):
             for c in row:
                 c.number_format = "#,##0"
-    widths = [22, 16, 15, 9, 17, 14, 12, 8, 13, 15, 16, 17]
+    widths = [22, 16, 15, 9, 17, 14, 12, 8, 13, 15, 16, 17, 10, 12]
     for i, w in enumerate(widths[: len(headers)], start=1):
         ws.column_dimensions[ws.cell(1, i).column_letter].width = w
     ws.freeze_panes = "A2"
@@ -79,14 +79,23 @@ def build_debtors_report(db) -> str:
         rows.append([
             _name(u), ("@" + u.username) if u and u.username else "", (u.phone or "") if u else "",
             p.id, _local(p.paid_at), b["amount"], b["fee"], b["days"], b["interest"], b["total"],
-            "плательщик" if d.is_payer else "доля друга", _group(db, p),
+            "плательщик" if d.is_payer else "доля друга", _group(db, p), d.id, "",
         ])
     _sheet(
         ws,
         ["Имя", "Username", "Телефон", "Заявка №", "Оплачено (дата)", "Сумма за него",
-         "Комиссия", "Дней", "Набежало за дни", "Должен сегодня", "Кто", "Группа"],
+         "Комиссия", "Дней", "Набежало за дни", "Должен сегодня", "Кто", "Группа",
+         "ID долга", "Погашен"],
         rows, money_cols=[6, 7, 9, 10], total_cols=[6, 7, 9, 10],
     )
+
+    # Колонку «Погашен» оператор заполняет сам («да») и присылает файл обратно в бот
+    if rows:
+        paid_col = 14
+        ws.cell(1, paid_col).fill = PatternFill("solid", fgColor="FFF2CC")
+        for r in range(2, len(rows) + 2):
+            ws.cell(r, paid_col).fill = PatternFill("solid", fgColor="FFF2CC")
+        ws.cell(len(rows) + 5, 1, "Кто вернул деньги — впишите «да» в колонке «Погашен» и пришлите этот файл обратно в бот.").font = Font(italic=True)
 
     # Лист 2 — история погашенных
     ws2 = wb.create_sheet("Погашено")

@@ -30,7 +30,7 @@ from models import User, Bill, Item, Participant, ItemShare, Friendship, QrPayme
 from ocr import parse_receipt
 from splitter import compute_split
 from telegram_auth import validate_init_data
-from config import USE_WEBHOOK, PUBLIC_BACKEND_URL, WEBHOOK_SECRET
+from config import USE_WEBHOOK, PUBLIC_BACKEND_URL, WEBHOOK_SECRET, QR_PAYBACK_INFO
 from bot import bot as tg_bot, dp as tg_dp
 from operator_bot import op_bot, op_dp, send_new_request, notify_user, money
 from fees import debt_breakdown, calc_fee, calc_daily
@@ -929,6 +929,7 @@ def _qr_serialize(db: Session, p: QrPayment, me_id: int) -> dict:
         "paid_at": p.paid_at.isoformat() if p.paid_at else None,
         "my_debt": None,
         "shares": [],
+        "payback_info": QR_PAYBACK_INFO,   # реквизиты для возврата (из настроек сервера)
     }
     if p.status == "pending":
         b = debt_breakdown(p.amount, None)

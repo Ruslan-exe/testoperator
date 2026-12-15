@@ -271,6 +271,8 @@ def close_payment_if_done(db, payment_id: int):
 
 @op_dp.message(F.text == BTN_DEBTORS)
 async def op_debtors(message: Message):
+    """Одно сообщение со списком (кто сколько должен сегодня) + Excel-файл.
+    Погашение — через файл: вписываешь «да» в колонку «Погашен» и присылаешь файл обратно."""
     if not is_operator(message.from_user.id):
         return
     db = SessionLocal()
@@ -279,36 +281,116 @@ async def op_debtors(message: Message):
             db.query(QrDebt).filter(QrDebt.status == "active", QrDebt.amount > 0)
             .order_by(QrDebt.payment_id, QrDebt.id).all()
         )
-        grand = 0
+        if not rows:
+            await message.answer("Должников нет 🎉", reply_markup=menu())
+            return
+        # Сумма по каждому человеку (у одного может быть несколько долгов)
+        per_user: dict[int, int] = {}
         for debt in rows:
             p = db.get(QrPayment, debt.payment_id)
-            user = db.get(User, debt.user_id)
-            d = debt_breakdown(debt.amount, p.paid_at)
-            grand += d["total"]
-            role = "" if debt.is_payer else " · доля в чужом счёте"
-            text = (
-                f"👤 {who(user, debt.user_id)}\n"
-                f"Должен сейчас: <b>{money(d['total'])}</b>\n"
-                f"<i>{money(d['amount'])} + комиссия {money(d['fee'])}"
-                + (f" + {d['days']} дн. × {money(d['daily'])}" if d["days"] else "")
-                + f" · заявка #{p.id}{role}</i>"
-            )
-            kb = InlineKeyboardMarkup(inline_keyboard=[[
-                InlineKeyboardButton(text="✅ Долг погашен", callback_data=f"dsettle?:{debt.id}"),
-            ]])
-            await message.answer(text, parse_mode="HTML", reply_markup=kb)
-        if rows:
-            await message.answer(f"Всего должны: <b>{money(grand)}</b>", parse_mode="HTML", reply_markup=menu())
-        else:
-            await message.answer("Должников нет 🎉", reply_markup=menu())
+            per_user[debt.user_id] = per_user.get(debt.user_id, 0) + debt_breakdown(debt.amount, p.paid_at)["total"]
+        lines = [f"💰 <b>Должники на сегодня</b> ({len(per_user)} чел.)\n"]
+        for i, (uid, total) in enumerate(sorted(per_user.items(), key=lambda kv: -kv[1]), start=1):
+            lines.append(f"{i}. {who(db.get(User, uid), uid)} — <b>{money(total)}</b>")
+        lines.append(f"\nВсего должны: <b>{money(sum(per_user.values()))}</b>")
+        text = "\n".join(lines)
+        # Telegram не пропустит сообщение длиннее 4096 символов — режем на части
+        while text:
+            cut = text[:4000].rfind("\n") if len(text) > 4000 else len(text)
+            await message.answer(text[:cut], parse_mode="HTML", reply_markup=menu())
+            text = text[cut:].lstrip("\n")
 
-        # Excel-отчёт: должники на сегодня + история погашенных
         from report import build_debtors_report
         path = build_debtors_report(db)
         await message.answer_document(
             FSInputFile(path, filename=path.rsplit("/", 1)[-1]),
-            caption="📊 Отчёт по должникам на сегодня",
+            caption=(
+                "📊 Отчёт на сегодня.\n\n"
+                "Кто вернул деньги — впиши «да» в колонке «Погашен» и пришли этот файл обратно сюда. "
+                "Я закрою их долги и сообщу каждому."
+            ),
         )
+    finally:
+        db.close()
+
+
+def settle_debt(db, debt: QrDebt, now: datetime) -> int:
+    """Закрыть долг: фиксируем итог на сейчас. Возвращает сумму, которую человек вернул."""
+    p = db.get(QrPayment, debt.payment_id)
+    total = debt_breakdown(debt.amount, p.paid_at, now)["total"]
+    debt.status = "settled"
+    debt.settled_at = now
+    debt.settled_total = total
+    if debt.is_payer:
+        # Неподтверждённые приглашения после погашения плательщика больше не нужны
+        for other in db.query(QrDebt).filter(QrDebt.payment_id == p.id, QrDebt.status == "pending"):
+            other.status = "cancelled"
+    close_payment_if_done(db, p.id)
+    return total
+
+
+YES = {"да", "+", "1", "yes", "y", "ha", "xa", "погашен", "погашено", "оплачено", "оплатил", "x", "х", "✓", "✅", "v"}
+
+
+@op_dp.message(F.document)
+async def op_import_report(message: Message):
+    """Оператор прислал Excel обратно: закрываем долги, где в «Погашен» стоит «да»."""
+    if not is_operator(message.from_user.id):
+        return
+    name = (message.document.file_name or "").lower()
+    if not name.endswith(".xlsx"):
+        await message.answer("Пришли, пожалуйста, Excel-файл (.xlsx), который я присылал по кнопке «💰 Должники».")
+        return
+    import io
+    from openpyxl import load_workbook
+    buf = io.BytesIO()
+    await op_bot.download(message.document, destination=buf)
+    try:
+        wb = load_workbook(buf, data_only=True)
+        ws = wb["Должники"] if "Должники" in wb.sheetnames else wb.active
+    except Exception:
+        await message.answer("Не смог открыть файл. Пришли тот же .xlsx, только с отметками «да».")
+        return
+    header = [str(c.value or "").strip().lower() for c in ws[1]]
+    try:
+        col_id = header.index("id долга")
+        col_paid = header.index("погашен")
+    except ValueError:
+        await message.answer("В файле нет колонок «ID долга» и «Погашен». Нажми «💰 Должники», чтобы получить свежий файл.")
+        return
+
+    ids = []
+    for row in ws.iter_rows(min_row=2, values_only=True):
+        if row is None or len(row) <= max(col_id, col_paid):
+            continue
+        mark = str(row[col_paid] or "").strip().lower()
+        if mark in YES and str(row[col_id] or "").strip().isdigit():
+            ids.append(int(str(row[col_id]).strip()))
+    if not ids:
+        await message.answer("Не нашёл ни одной строки с «да» в колонке «Погашен». Ничего не изменил.", reply_markup=menu())
+        return
+
+    db = SessionLocal()
+    try:
+        now = datetime.utcnow()
+        done, skipped, notify = [], 0, []
+        for did in dict.fromkeys(ids):          # без повторов, в том же порядке
+            debt = db.get(QrDebt, did)
+            if not debt or debt.status != "active":
+                skipped += 1                    # уже закрыт раньше или не найден
+                continue
+            total = settle_debt(db, debt, now)
+            user = db.get(User, debt.user_id)
+            done.append(f"✅ {who(user, debt.user_id)} — {money(total)}")
+            notify.append((user, total))
+        db.commit()
+
+        text = "Закрыл долги:\n" + "\n".join(done) if done else "Новых погашений нет."
+        if skipped:
+            text += f"\n\nПропустил строк: {skipped} (уже были закрыты раньше)."
+        await message.answer(text, parse_mode="HTML", reply_markup=menu())
+        for user, total in notify:
+            await _notify_user(user, "settled", total=money(total))
     finally:
         db.close()
 
@@ -410,16 +492,8 @@ async def op_settle(cb: CallbackQuery):
             await cb.answer("Этот долг уже закрыт", show_alert=True)
             return
         p = db.get(QrPayment, debt.payment_id)
-        now = datetime.utcnow()
-        d = debt_breakdown(debt.amount, p.paid_at, now)
-        debt.status = "settled"
-        debt.settled_at = now
-        debt.settled_total = d["total"]
-        if debt.is_payer:
-            # Неподтверждённые приглашения после погашения плательщика больше не нужны
-            for other in db.query(QrDebt).filter(QrDebt.payment_id == p.id, QrDebt.status == "pending"):
-                other.status = "cancelled"
-        close_payment_if_done(db, p.id)
+        total = settle_debt(db, debt, datetime.utcnow())
+        d = {"total": total}
         db.commit()
         user = db.get(User, debt.user_id)
         await _replace_text(cb, f"👤 {who(user, debt.user_id)}\n✅ <b>Долг погашен</b>: {money(d['total'])} · заявка #{p.id}")
