@@ -560,6 +560,7 @@ const I18N = {
     qr_settled: "🎉 Долг закрыт", qr_to_return: "Вернуть сейчас", qr_days: "дней просрочки",
     qr_min: "Минимум 1 000 сум", qr_need_qr: "Сначала добавьте QR", qr_open_exists: "Сначала закройте прошлую оплату по QR",
     qr_pay_share: "Оплатить мою долю по QR", qr_no_share: "Сначала отметьте свои позиции",
+    qr_repay: "Погасить долг", qr_repay_where: "Куда перевести", qr_repay_soon: "Переведите сумму по реквизитам. Как только деньги придут, долг закроется и вам придёт сообщение в бот. Скоро здесь можно будет оплатить в одно нажатие.", qr_repay_ok: "Понятно",
     grp_title: "Группы", grp_new: "Создать группу", grp_total: "Общий лимит", grp_free: "Свободно", grp_used: "занято",
     grp_set_limit: "Поставьте свой лимит в группе", grp_new_hint: "Каждый участник сам решает, сколько готов взять на себя. Общий лимит группы — сумма этих лимитов.",
     grp_name: "Название группы", grp_my_limit: "Мой лимит, сум", grp_create: "Создать", grp_pay: "Оплатить по QR от группы",
@@ -650,6 +651,7 @@ const I18N = {
     qr_settled: "🎉 Qarz yopildi", qr_to_return: "Hozir qaytarish", qr_days: "kun kechikish",
     qr_min: "Kamida 1 000 so'm", qr_need_qr: "Avval QR qo'shing", qr_open_exists: "Avval oldingi QR to'lovni yoping",
     qr_pay_share: "Ulushimni QR orqali to'lash", qr_no_share: "Avval o'z pozitsiyalaringizni belgilang",
+    qr_repay: "Qarzni to'lash", qr_repay_where: "Qayerga o'tkazish", qr_repay_soon: "Summani rekvizitlar bo'yicha o'tkazing. Pul kelishi bilan qarz yopiladi va botga xabar keladi. Tez orada bu yerda bir bosishda to'lash mumkin bo'ladi.", qr_repay_ok: "Tushunarli",
     grp_title: "Guruhlar", grp_new: "Guruh yaratish", grp_total: "Umumiy limit", grp_free: "Bo'sh", grp_used: "band",
     grp_set_limit: "Guruhdagi limitingizni belgilang", grp_new_hint: "Har bir ishtirokchi o'zi qancha olishini hal qiladi. Guruhning umumiy limiti — shu limitlar yig'indisi.",
     grp_name: "Guruh nomi", grp_my_limit: "Mening limitim, so'm", grp_create: "Yaratish", grp_pay: "Guruh nomidan QR orqali to'lash",
@@ -740,6 +742,7 @@ const I18N = {
     qr_settled: "🎉 Debt closed", qr_to_return: "To return now", qr_days: "days overdue",
     qr_min: "Minimum 1,000 UZS", qr_need_qr: "Add a QR first", qr_open_exists: "Close your previous QR payment first",
     qr_pay_share: "Pay my share by QR", qr_no_share: "Mark your items first",
+    qr_repay: "Repay debt", qr_repay_where: "Where to transfer", qr_repay_soon: "Transfer the amount using the details. Once the money arrives, the debt is closed and you get a bot message. Soon you will be able to pay here in one tap.", qr_repay_ok: "Got it",
     grp_title: "Groups", grp_new: "Create a group", grp_total: "Total limit", grp_free: "Available", grp_used: "used",
     grp_set_limit: "Set your limit in this group", grp_new_hint: "Each member decides how much they can take on. The group's total limit is the sum of these limits.",
     grp_name: "Group name", grp_my_limit: "My limit, UZS", grp_create: "Create", grp_pay: "Pay by QR for the group",
@@ -1319,7 +1322,8 @@ function qrCard(p) {
       <div style="font-size:12px;color:var(--hint);line-height:1.45">
         ${fmt(d.amount)} + ${t("qr_fee").toLowerCase()} ${fmt(d.fee)}${d.days ? ` + ${d.days} × ${fmt(d.daily)} (${d.days} ${t("qr_days")})` : ""}<br>
         ${t("qr_daily").replace("{d}", fmt(d.daily))}
-      </div>`;
+      </div>
+      <button class="btn small" style="width:100%;margin-top:10px" data-qr-repay="${p.id}">💸 ${t("qr_repay")}</button>`;
   } else if (d && d.status === "settled") {
     body = `<div style="font-size:12.5px;color:var(--hint)">${d.to_return ? t("qr_return") + ": " + fmt(d.to_return) : t("qr_all_on_friends")}</div>`;
   } else if (d && d.status === "waiting") {
@@ -1387,11 +1391,32 @@ function bindQrList(box) {
     catch (e) { toast(t("error") + ": " + e.message); }
     loadQrList();
   }));
+  box.querySelectorAll("[data-qr-repay]").forEach((b) => b.addEventListener("click", () => {
+    haptic();
+    const p = qrListCache.find((x) => String(x.id) === b.dataset.qrRepay);
+    if (p) openRepaySheet(p);
+  }));
   box.querySelectorAll("[data-qr-split]").forEach((b) => b.addEventListener("click", () => {
     haptic();
     const p = qrListCache.find((x) => String(x.id) === b.dataset.qrSplit);
     if (p) openQrSplitSheet(p);
   }));
+}
+
+// Шторка «Погасить долг». Пока показывает сумму и реквизиты;
+// позже здесь будет страница оплаты по реквизитам.
+function openRepaySheet(p) {
+  const d = p.my_debt;
+  openSheet(`<h2 style="margin:4px 0 6px">💸 ${t("qr_repay")}</h2>
+    <div class="card" style="margin:8px 0">
+      <div class="total-row"><span>${t("qr_to_return")}</span><span class="money">${fmt(d.to_return)}</span></div>
+      <div style="font-size:12px;color:var(--hint);margin-top:6px">${t("qr_daily").replace("{d}", fmt(d.daily))}</div>
+    </div>
+    ${p.payback_info ? `<div class="card" style="margin:8px 0"><div style="font-size:12.5px;color:var(--hint);font-weight:600;margin-bottom:4px">${t("qr_repay_where")}</div>
+      <div style="font-weight:700;word-break:break-word">${esc(p.payback_info)}</div></div>` : ""}
+    <div style="font-size:13px;color:var(--hint);line-height:1.5;margin:8px 0 14px">${t("qr_repay_soon")}</div>
+    <button class="btn" id="repayOk">${t("qr_repay_ok")}</button>`);
+  sheet.querySelector("#repayOk").addEventListener("click", closeSheet);
 }
 
 // Шторка «Разделить с друзьями»: у каждого друга поле суммы
